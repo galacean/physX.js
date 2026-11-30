@@ -37,7 +37,9 @@
 #include "NpArticulationLink.h"
 #include "NpArticulationJoint.h"
 #include "NpAggregate.h"
+#ifndef __EMSCRIPTEN__
 #include "NpBatchQuery.h"
+#endif
 #include "SqPruner.h"
 #include "SqPruningStructure.h"
 #include "SqSceneQueryManager.h"
@@ -172,11 +174,13 @@ NpScene::~NpScene()
 	getBatchedSqCollector().release();
 #endif
 
+#ifndef __EMSCRIPTEN__
 	// release batch queries
 	PxU32 numSq = mBatchQueries.size();
 	while(numSq--)
 		PX_DELETE(mBatchQueries[numSq]);
 	mBatchQueries.clear();
+#endif
 
 	mScene.release();
 
@@ -3061,14 +3065,20 @@ void NpScene::frameEnd()
 
 PxBatchQuery* NpScene::createBatchQuery(const PxBatchQueryDesc& desc)
 {
+#ifdef __EMSCRIPTEN__
+	PX_UNUSED(desc);
+	return nullptr;
+#else
 	PX_PROFILE_ZONE("API.createBatchQuery", getContextId());
 	PX_CHECK_AND_RETURN_NULL(desc.isValid(),"Supplied PxBatchQueryDesc is not valid. createBatchQuery returns NULL.");
 
 	NpBatchQuery* bq = PX_NEW(NpBatchQuery)(*this, desc);
 	mBatchQueries.pushBack(bq);
 	return bq;
+#endif
 }
 
+#ifndef __EMSCRIPTEN__
 void NpScene::releaseBatchQuery(PxBatchQuery* sq)
 {
 	PX_PROFILE_ZONE("API.releaseBatchQuery", getContextId());
@@ -3077,4 +3087,5 @@ void NpScene::releaseBatchQuery(PxBatchQuery* sq)
 	PX_UNUSED(found); PX_ASSERT(found);
 	PX_DELETE_AND_RESET(npsq);
 }
+#endif
 

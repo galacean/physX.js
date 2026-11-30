@@ -260,9 +260,15 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
             //           optional_override([](PxController &controller, PxControllerCollisionFlags &flags, int flag) {
             //               return flags.isSet(PxControllerCollisionFlag::Enum(flag));
             //           }))  // ✅
-            .function("move", optional_override([](PxController &controller, const PxVec3 &disp, PxF32 minDist,
-                                                   PxF32 elapsedTime, bool collectHits) {
-                          return moveController(controller, disp, minDist, elapsedTime, collectHits);
+            .function("move", optional_override([](PxController &controller, PxReal x, PxReal y, PxReal z,
+                                                   PxReal minDist, PxReal elapsedTime) {
+                          static double result[4];
+                          result[0] = moveController(controller, PxVec3(x, y, z), minDist, elapsedTime, false);
+                          const PxExtendedVec3 &position = controller.getPosition();
+                          result[1] = position.x;
+                          result[2] = position.y;
+                          result[3] = position.z;
+                          return reinterpret_cast<uintptr_t>(result);
                       }))
             .function("moveWithFilter", optional_override([](PxController &controller, const PxVec3 &disp, PxF32 minDist,
                                                              PxF32 elapsedTime, bool collectHits, PxU32 layerMask,

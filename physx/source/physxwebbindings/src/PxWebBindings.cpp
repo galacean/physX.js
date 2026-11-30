@@ -70,8 +70,16 @@ EMSCRIPTEN_BINDINGS(physx) {
                               &PxPhysics::createShape),
                       allow_raw_pointers())
             .function("createMaterial", &PxPhysics::createMaterial, allow_raw_pointers())
-            .function("createRigidDynamic", &PxPhysics::createRigidDynamic, allow_raw_pointers())
-            .function("createRigidStatic", &PxPhysics::createRigidStatic, allow_raw_pointers())
+            .function("createRigidDynamic", optional_override([](PxPhysics &physics, PxReal x, PxReal y, PxReal z,
+                      double qx, double qy, double qz, double qw) {
+                          const PxQuat rotation = webRotation<true>(qx, qy, qz, qw);
+                          return physics.createRigidDynamic(PxTransform(PxVec3(x, y, z), rotation));
+                      }), allow_raw_pointers())
+            .function("createRigidStatic", optional_override([](PxPhysics &physics, PxReal x, PxReal y, PxReal z,
+                      double qx, double qy, double qz, double qw) {
+                          const PxQuat rotation = webRotation<true>(qx, qy, qz, qw);
+                          return physics.createRigidStatic(PxTransform(PxVec3(x, y, z), rotation));
+                      }), allow_raw_pointers())
             .function("createFixedJoint", &createJoint<PxFixedJointCreate>, allow_raw_pointers())
             .function("createRevoluteJoint", &createJoint<PxRevoluteJointCreate>, allow_raw_pointers())
             .function("createDistanceJoint", &createJoint<PxDistanceJointCreate>, allow_raw_pointers())

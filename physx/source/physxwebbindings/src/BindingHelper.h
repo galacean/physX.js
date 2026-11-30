@@ -1,6 +1,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -71,4 +72,28 @@ inline bool areValidJointActors(const physx::PxRigidActor* actor0, const physx::
         }
     }
     return true;
+}
+
+// Match the Engine's quaternion normalization before narrowing the pose to float.
+template <bool IdentityFallback = false>
+inline physx::PxQuat webRotation(double x, double y, double z, double w) {
+    const double length = std::sqrt(x*x + y*y + z*z + w*w);
+    if (length > 1e-6) {
+        const double inverse = 1.0 / length;
+        return physx::PxQuat(x * inverse, y * inverse, z * inverse, w * inverse);
+    }
+    return IdentityFallback ? physx::PxQuat(physx::PxIdentity) : physx::PxQuat(x, y, z, w);
+}
+
+inline physx::PxQuat webKinematicRotation(double x, double y, double z, double w) {
+    double length = std::sqrt(x*x + y*y + z*z + w*w);
+    if (!(length >= 1e-150 && std::isfinite(length))) {
+        // Like Math.hypot, normalize very small or large finite rotations without squaring them first.
+        const double scale = std::max({std::abs(x), std::abs(y), std::abs(z), std::abs(w)});
+        if (!(scale > 0.0 && std::isfinite(scale))) return physx::PxQuat(0, 0, 0, 0);
+        x /= scale; y /= scale; z /= scale; w /= scale;
+        length = std::sqrt(x*x + y*y + z*z + w*w);
+        if (!std::isfinite(length * scale)) return physx::PxQuat(0, 0, 0, 0);
+    }
+    return physx::PxQuat(x / length, y / length, z / length, w / length);
 }

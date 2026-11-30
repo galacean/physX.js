@@ -24,7 +24,8 @@ static PxTransform shapeWorldPose(const PxShape &shape) {
     return actor->getGlobalPose() * local;
 }
 
-static uintptr_t shapePointDistance(const PxShape &shape, const PxVec3 &point) {
+static uintptr_t shapePointDistance(const PxShape &shape, PxReal x, PxReal y, PxReal z) {
+    const PxVec3 point(x, y, z);
     const PxGeometryHolder geometry = shape.getGeometry();
     const PxTransform pose = shapeWorldPose(shape);
     if (!point.isFinite() || !pose.isSane() || !PxGeometryQuery::isValid(geometry.any())) return 0;
@@ -124,7 +125,11 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
             .function("isSceneQueryEnabled", optional_override([](const PxShape &shape) {
                           return isSceneQueryEnabled(shape);
                       }))
-            .function("setLocalPose", &PxShape::setLocalPose) // ✅
+            .function("setLocalPose", optional_override([](PxShape &shape, PxReal x, PxReal y, PxReal z,
+                      double qx, double qy, double qz, double qw) {
+                          const PxTransform pose(PxVec3(x, y, z), webRotation(qx, qy, qz, qw));
+                          if (pose.isSane()) shape.setLocalPose(pose);
+                      }))
             .function("setGeometry", &PxShape::setGeometry) // ✅
             // .function("getBoxGeometry", &PxShape::getBoxGeometry, allow_raw_pointers())
             // .function("getSphereGeometry", &PxShape::getSphereGeometry, allow_raw_pointers())

@@ -14,10 +14,10 @@ struct SceneQueryFilter : PxQueryFilterCallback {
     PxU32 layerMask;
     PxQueryHitType::Enum hitType;
 
-    const std::vector<PxU32> &excluded;
+    const std::vector<PxU32> *excluded;
     bool includeTriggers;
 
-    SceneQueryFilter(PxU32 mask, bool single, const std::vector<PxU32> &excludedIds, bool triggers)
+    SceneQueryFilter(PxU32 mask, bool single, const std::vector<PxU32> *excludedIds = nullptr, bool triggers = true)
         : layerMask(mask), hitType(single ? PxQueryHitType::eBLOCK : PxQueryHitType::eTOUCH),
           excluded(excludedIds), includeTriggers(triggers) {}
 
@@ -29,7 +29,7 @@ struct SceneQueryFilter : PxQueryFilterCallback {
         const PxFilterData data = shape->getSimulationFilterData();
         const PxU32 group = data.word0;
         return group < 32 && (layerMask & (1u << group)) &&
-               std::find(excluded.begin(), excluded.end(), data.word1) == excluded.end()
+               (!excluded || std::find(excluded->begin(), excluded->end(), data.word1) == excluded->end())
             ? hitType : PxQueryHitType::eNONE;
     }
 
@@ -115,7 +115,7 @@ class PxSceneQueries {
                 _excluded.push_back(excluded[i].as<PxU32>());
             }
         }
-        return SceneQueryFilter(mask, single, _excluded, includeTriggers);
+        return SceneQueryFilter(mask, single, &_excluded, includeTriggers);
     }
 
     template <typename T>
@@ -142,55 +142,35 @@ class PxSceneQueries {
                                  PxQueryFlag::ePREFILTER | PxQueryFlag::ePOSTFILTER);
     }
 
-    bool queryOverlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers,
-                      const val &excluded, PxOverlapCallback &result, PxQueryFlags flags = {}) {
-        if (!_scene || !pose.isSane() || !PxGeometryQuery::isValid(geometry)) return false;
-
-        auto filter = makeFilter(layerMask, false, includeTriggers, excluded);
-        const PxQueryFilterData data(flags | PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER);
-        return _scene->overlap(geometry, pose, result, data, &filter);
-    }
-
-public:
-    explicit PxSceneQueries(PxScene *scene) : _scene(scene) {}
-
-    uintptr_t raycast(const PxVec3 &origin, const PxVec3 &direction, PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
+    uintptr_t castRay(const PxVec3 &origin, const PxVec3 &direction, PxReal distance,
+                      SceneQueryFilter filter, bool hitBackfaces = false) {
         _hits.clear();
         if (_scene && distance > 0 && PxIsFinite(distance) && origin.isFinite() && direction.isFinite() &&
             direction.magnitudeSquared() > 0) {
-            auto filter = makeFilter(layerMask, true, includeTriggers, excluded);
-            PxRaycastBuffer result;
-            _scene->raycast(origin, direction.getNormalized(), distance, result, castHitFlags(hitBackfaces),
-                            castFilterData(), &filter);
-            if (result.hasBlock) {
-                _hits.emplace_back(result.block);
+            const PxVec3 normalized = direction.getNormalized();
+            const PxHitFlags flags = castHitFlags(hitBackfaces);
+            const PxQueryFilterData data = castFilterData();
+            if (filter.hitType == PxQueryHitType::eTOUCH) {
+                CastCollector<PxRaycastHit> result(_raycastTouches.data(), kTouchCount, _hits);
+                _scene->raycast(origin, normalized, distance, result, flags, data, &filter);
+            } else {
+                PxRaycastBuffer result;
+                _scene->raycast(origin, normalized, distance, result, flags, data, &filter);
+                if (result.hasBlock) _hits.emplace_back(result.block);
             }
         }
         return hitRange();
     }
 
-    uintptr_t raycastAll(const PxVec3 &origin, const PxVec3 &direction, PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
-        _hits.clear();
-        if (_scene && distance > 0 && PxIsFinite(distance) && origin.isFinite() && direction.isFinite() &&
-            direction.magnitudeSquared() > 0) {
-            auto filter = makeFilter(layerMask, false, includeTriggers, excluded);
-            CastCollector<PxRaycastHit> result(_raycastTouches.data(), kTouchCount, _hits);
-            _scene->raycast(origin, direction.getNormalized(), distance, result, castHitFlags(hitBackfaces),
-                            castFilterData(), &filter);
-        }
-        return hitRange();
-    }
-
-    uintptr_t sweep(const PxGeometry &geometry, const PxTransform &pose, const PxVec3 &direction,
-              PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces, bool all) {
+    uintptr_t castShape(const PxGeometry &geometry, const PxTransform &pose, const PxVec3 &direction,
+                        PxReal distance, SceneQueryFilter filter, bool hitBackfaces = false) {
         _hits.clear();
         if (_scene && distance > 0 && PxIsFinite(distance) && pose.isSane() && direction.isFinite() &&
             direction.magnitudeSquared() > 0 && PxGeometryQuery::isValid(geometry)) {
-            auto filter = makeFilter(layerMask, !all, includeTriggers, excluded);
             const PxVec3 normalized = direction.getNormalized();
             const PxHitFlags flags = castHitFlags(hitBackfaces);
             const PxQueryFilterData data = castFilterData();
-            if (all) {
+            if (filter.hitType == PxQueryHitType::eTOUCH) {
                 _sweepTouches.resize(kTouchCount);
                 CastCollector<PxSweepHit> result(_sweepTouches.data(), kTouchCount, _hits);
                 _scene->sweep(geometry, pose, normalized, distance, result, flags, data, &filter);
@@ -203,15 +183,96 @@ public:
         return hitRange();
     }
 
-    uintptr_t overlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers, const val &excluded) {
+    bool queryOverlap(const PxGeometry &geometry, const PxTransform &pose, SceneQueryFilter &filter,
+                      PxOverlapCallback &result, PxQueryFlags flags = {}) {
+        if (!_scene || !pose.isSane() || !PxGeometryQuery::isValid(geometry)) return false;
+        const PxQueryFilterData data(flags | PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER);
+        return _scene->overlap(geometry, pose, result, data, &filter);
+    }
+
+    uintptr_t collectOverlaps(const PxGeometry &geometry, const PxTransform &pose, SceneQueryFilter filter) {
         _shapeIDs.clear();
         OverlapCollector result(_overlapTouches.data(), kTouchCount, _shapeIDs);
-        queryOverlap(geometry, pose, layerMask, includeTriggers, excluded, result);
+        queryOverlap(geometry, pose, filter, result);
         return publish(_shapeIDs.data(), static_cast<PxU32>(_shapeIDs.size()));
     }
 
-    bool checkOverlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers, const val &excluded) {
+    static PxQuat capsuleRotation(double x, double y, double z, double w) {
+        // PhysX capsules extend along +X. Engine capsules extend along +Y.
+        constexpr PxReal halfSqrt2 = 0.7071067811865475244f;
+        return webRotation(x, y, z, w) * PxQuat(0, 0, halfSqrt2, halfSqrt2);
+    }
+
+public:
+    explicit PxSceneQueries(PxScene *scene) : _scene(scene) {}
+
+    uintptr_t raycast(PxReal ox, PxReal oy, PxReal oz, PxReal dx, PxReal dy, PxReal dz, PxReal distance, PxU32 mask) {
+        return castRay(PxVec3(ox, oy, oz), PxVec3(dx, dy, dz), distance, {mask, true});
+    }
+
+    uintptr_t raycastAll(PxReal ox, PxReal oy, PxReal oz, PxReal dx, PxReal dy, PxReal dz, PxReal distance, PxU32 mask) {
+        return castRay(PxVec3(ox, oy, oz), PxVec3(dx, dy, dz), distance, {mask, false});
+    }
+
+    uintptr_t boxCast(PxReal x, PxReal y, PxReal z, double qx, double qy, double qz, double qw,
+                      PxReal hx, PxReal hy, PxReal hz, PxReal dx, PxReal dy, PxReal dz, PxReal distance, PxU32 mask) {
+        return castShape(PxBoxGeometry(hx, hy, hz), PxTransform(PxVec3(x, y, z), webRotation(qx, qy, qz, qw)),
+                         PxVec3(dx, dy, dz), distance, {mask, true});
+    }
+
+    uintptr_t sphereCast(PxReal x, PxReal y, PxReal z, PxReal radius,
+                         PxReal dx, PxReal dy, PxReal dz, PxReal distance, PxU32 mask) {
+        return castShape(PxSphereGeometry(radius), PxTransform(PxVec3(x, y, z)), PxVec3(dx, dy, dz),
+                         distance, {mask, true});
+    }
+
+    uintptr_t capsuleCast(PxReal x, PxReal y, PxReal z, double qx, double qy, double qz, double qw,
+                          PxReal radius, PxReal halfHeight, PxReal dx, PxReal dy, PxReal dz, PxReal distance, PxU32 mask) {
+        return castShape(PxCapsuleGeometry(radius, halfHeight), PxTransform(PxVec3(x, y, z), capsuleRotation(qx, qy, qz, qw)),
+                         PxVec3(dx, dy, dz), distance, {mask, true});
+    }
+
+    uintptr_t overlapBox(PxReal x, PxReal y, PxReal z, double qx, double qy, double qz, double qw,
+                         PxReal hx, PxReal hy, PxReal hz, PxU32 mask) {
+        return collectOverlaps(PxBoxGeometry(hx, hy, hz),
+                               PxTransform(PxVec3(x, y, z), webRotation(qx, qy, qz, qw)), {mask, false});
+    }
+
+    uintptr_t overlapSphere(PxReal x, PxReal y, PxReal z, PxReal radius, PxU32 mask) {
+        return collectOverlaps(PxSphereGeometry(radius), PxTransform(PxVec3(x, y, z)), {mask, false});
+    }
+
+    uintptr_t overlapCapsule(PxReal x, PxReal y, PxReal z, double qx, double qy, double qz, double qw,
+                             PxReal radius, PxReal halfHeight, PxU32 mask) {
+        return collectOverlaps(PxCapsuleGeometry(radius, halfHeight),
+                               PxTransform(PxVec3(x, y, z), capsuleRotation(qx, qy, qz, qw)), {mask, false});
+    }
+
+    uintptr_t raycastWithFilter(const PxVec3 &origin, const PxVec3 &direction, PxReal distance,
+                                PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
+        return castRay(origin, direction, distance, makeFilter(layerMask, true, includeTriggers, excluded), hitBackfaces);
+    }
+
+    uintptr_t raycastAllWithFilter(const PxVec3 &origin, const PxVec3 &direction, PxReal distance,
+                                   PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
+        return castRay(origin, direction, distance, makeFilter(layerMask, false, includeTriggers, excluded), hitBackfaces);
+    }
+
+    uintptr_t sweep(const PxGeometry &geometry, const PxTransform &pose, const PxVec3 &direction, PxReal distance,
+                    PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces, bool all) {
+        return castShape(geometry, pose, direction, distance, makeFilter(layerMask, !all, includeTriggers, excluded),
+                         hitBackfaces);
+    }
+
+    uintptr_t overlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers,
+                      const val &excluded) {
+        return collectOverlaps(geometry, pose, makeFilter(layerMask, false, includeTriggers, excluded));
+    }
+
+    bool checkOverlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers,
+                      const val &excluded) {
         PxOverlapBuffer result;
-        return queryOverlap(geometry, pose, layerMask, includeTriggers, excluded, result, PxQueryFlag::eANY_HIT);
+        auto filter = makeFilter(layerMask, false, includeTriggers, excluded);
+        return queryOverlap(geometry, pose, filter, result, PxQueryFlag::eANY_HIT);
     }
 };

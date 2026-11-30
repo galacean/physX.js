@@ -22,6 +22,11 @@ static void applyForceAtPosition(PxRigidBody &body, const PxVec3 &force, const P
     }
 }
 
+template <PxForceMode::Enum Mode>
+static void applyWorldForceAtPosition(PxRigidBody &body, PxReal fx, PxReal fy, PxReal fz, PxReal x, PxReal y, PxReal z) {
+    applyForceAtPosition<PxRigidBodyExt::addForceAtPos, Mode>(body, PxVec3(fx, fy, fz), PxVec3(x, y, z));
+}
+
 inline bool addExplosionForce(PxRigidBody &body, PxReal strength, const PxVec3 &origin, double radius,
                               PxReal upwardOffset, PxForceMode::Enum mode) {
     if (!canApplyDynamicForce(body) || !origin.isFinite() || !PxIsFinite(strength) ||
@@ -93,6 +98,17 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                               return;
                           }
                           actor.setGlobalPose(pose, autowake);
+                      }))
+            .function("setWorldPose", optional_override([](PxRigidActor &actor, PxReal x, PxReal y, PxReal z,
+                                                           double qx, double qy, double qz, double qw) {
+                          const PxQuat rotation = webRotation<true>(qx, qy, qz, qw);
+                          const PxTransform pose(PxVec3(x, y, z), rotation);
+                          if (!pose.isSane()) return;
+                          actor.setGlobalPose(pose, true);
+                          PxTransform target;
+                          PxRigidDynamic *body = actor.is<PxRigidDynamic>();
+                          if (body && (body->getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) &&
+                              body->getKinematicTarget(target)) body->setKinematicTarget(pose);
                       }));  // ✅
             // .function("getShape", optional_override([](PxRigidActor &actor) {
             //               PxShape *shape;
@@ -117,7 +133,8 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                       }))  // ✅
             // .function("getLinearDamping", &PxRigidBody::getLinearDamping)
             .function("setAngularVelocity",
-                      optional_override([](PxRigidBody &body, const PxVec3 &vel, bool autowake) {
+                      optional_override([](PxRigidBody &body, PxReal x, PxReal y, PxReal z, bool autowake) {
+                          const PxVec3 vel(x, y, z);
                           if (!vel.isFinite() || (body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) ||
                               (body.getActorFlags() & PxActorFlag::eDISABLE_SIMULATION)) {
                               return;
@@ -126,7 +143,8 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                       }))                                                    // ✅
             .function("getAngularVelocity", &PxRigidBody::getAngularVelocity) // ✅
             .function("setLinearVelocity",
-                      optional_override([](PxRigidBody &body, const PxVec3 &vel, bool autowake) {
+                      optional_override([](PxRigidBody &body, PxReal x, PxReal y, PxReal z, bool autowake) {
+                          const PxVec3 vel(x, y, z);
                           if (!vel.isFinite() || (body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) ||
                               (body.getActorFlags() & PxActorFlag::eDISABLE_SIMULATION)) {
                               return;
@@ -177,12 +195,14 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                           }
                       }))  // ✅
             .function("getMassSpaceInertiaTensor", &PxRigidBody::getMassSpaceInertiaTensor)  // ✅
-            .function("addTorque", optional_override([](PxRigidBody &body, const PxVec3 &torque, PxForceMode::Enum mode) {
+            .function("addTorque", optional_override([](PxRigidBody &body, PxReal x, PxReal y, PxReal z, PxForceMode::Enum mode) {
+                          const PxVec3 torque(x, y, z);
                           if (torque.isFinite() && canApplyDynamicForce(body)) {
                               body.addTorque(torque, mode, true);
                           }
                       }))  // ✅
-            .function("addForce", optional_override([](PxRigidBody &body, const PxVec3 &force, PxForceMode::Enum mode) {
+            .function("addForce", optional_override([](PxRigidBody &body, PxReal x, PxReal y, PxReal z, PxForceMode::Enum mode) {
+                          const PxVec3 force(x, y, z);
                           if (force.isFinite() && canApplyDynamicForce(body)) {
                               body.addForce(force, mode, true);
                           }
@@ -200,13 +220,13 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                           if (worldTorque.isFinite()) body.addTorque(worldTorque, mode, true);
                       }))
             .function("addExplosionForce", &addExplosionForce)
-            .function("addForceAtPos", &applyForceAtPosition<PxRigidBodyExt::addForceAtPos, PxForceMode::eFORCE>)
+            .function("addForceAtPos", &applyWorldForceAtPosition<PxForceMode::eFORCE>)
             .function("addForceAtLocalPos",
                       &applyForceAtPosition<PxRigidBodyExt::addForceAtLocalPos, PxForceMode::eFORCE>)
             .function("addLocalForceAtLocalPos",
                       &applyForceAtPosition<PxRigidBodyExt::addLocalForceAtLocalPos, PxForceMode::eFORCE>)
             .function("addImpulseAtPos",
-                      &applyForceAtPosition<PxRigidBodyExt::addForceAtPos, PxForceMode::eIMPULSE>)
+                      &applyWorldForceAtPosition<PxForceMode::eIMPULSE>)
             .function("addImpulseAtLocalPos",
                       &applyForceAtPosition<PxRigidBodyExt::addForceAtLocalPos, PxForceMode::eIMPULSE>)
             .function("addLocalImpulseAtLocalPos",
@@ -282,6 +302,17 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                           }
                       }))  // ✅
             // .function("getWakeCounter", &PxRigidDynamic::getWakeCounter)
+            .function("moveKinematic", optional_override([](PxRigidDynamic &body, bool hasPosition,
+                      PxReal x, PxReal y, PxReal z, bool hasRotation, double qx, double qy, double qz, double qw) {
+                          if ((!hasPosition && !hasRotation) || !body.getScene() ||
+                              !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) ||
+                              (body.getActorFlags() & PxActorFlag::eDISABLE_SIMULATION)) return;
+                          PxTransform pose;
+                          if (!body.getKinematicTarget(pose)) pose = body.getGlobalPose();
+                          if (hasPosition) pose.p = PxVec3(x, y, z);
+                          if (hasRotation) pose.q = webKinematicRotation(qx, qy, qz, qw);
+                          if (pose.isSane()) body.setKinematicTarget(pose);
+                      }))
             .function("setKinematicTarget",
                       optional_override([](PxRigidDynamic &body, const PxVec3 &pos, const PxQuat &rot) {
                           if (!body.getScene() || !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) ||
