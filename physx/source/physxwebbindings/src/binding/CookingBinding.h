@@ -4,7 +4,6 @@
 #include <emscripten.h>
 #include <emscripten/bind.h>
 
-#include "../BindingHelper.h"
 #include "PxPhysicsAPI.h"
 
 using namespace physx;
