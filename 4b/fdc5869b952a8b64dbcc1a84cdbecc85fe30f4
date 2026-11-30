@@ -1,0 +1,42 @@
+physx/source/physxwebbindings/src/binding/ActorBinding.h
+  s_3754ebc6b108f2::t_33e558f303001b 101-103,105-111,136-137,146-147,198-199,204-205,223,229,305-312,314-315
+  s_3754ebc6b108f2::t_35d2b6abee50cd 25-29,104,313
+physx/source/physxwebbindings/src/BindingHelper.h
+  s_3754ebc6b108f2::t_33e558f303001b 4,76,79-89,92-95,97-99
+  s_3754ebc6b108f2::t_99bdc46537cdc4 77-78,90-91,96
+physx/source/physxwebbindings/src/binding/ShapeBinding.h
+  s_3754ebc6b108f2::t_33e558f303001b 27-28,128-132
+physx/source/physxwebbindings/src/binding/SceneBinding.h
+  s_3754ebc6b108f2::t_389b349ad5621b 401-408
+physx/source/physxwebbindings/src/binding/ControllerBinding.h
+  s_3754ebc6b108f2::t_33e558f303001b 263-271
+physx/source/physxwebbindings/src/PxWebBindings.cpp
+  s_3754ebc6b108f2::t_33e558f303001b 73-74,76-79,81-82
+  s_3754ebc6b108f2::t_e66c716c60b6b3 75,80
+physx/source/physxwebbindings/src/binding/QueryBinding.h
+  s_3754ebc6b108f2::t_389b349ad5621b 17,20,32,118,145-146,150-159,165-166,173,186-193,196,200-273,275-276
+physx/source/compiler/cmake/PhysX.cmake
+  s_3754ebc6b108f2::t_633af3f572fc6d 238-240
+physx/source/compiler/cmake/emscripten/PhysXWebBindings.cmake
+  s_3754ebc6b108f2::t_ec605d031f3be5 27
+physx/source/physx/src/NpScene.cpp
+  s_3754ebc6b108f2::t_7ab0ec515b3b69 40,42,177,183,3068-3071,3078,3081,3090
+physx/source/physx/src/NpScene.h
+  s_3754ebc6b108f2::t_61df412aad8863 73,75,207,209,383,385
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4bfdc5869b952a8b64dbcc1a84cdbecc85fe30f4",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
