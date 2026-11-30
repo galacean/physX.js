@@ -1,0 +1,26 @@
+physx/source/compiler/cmake/emscripten/PhysXExtensions.cmake
+  s_3754ebc6b108f2::t_c2cc4844335d54 36-38
+physx/source/compiler/cmake/emscripten/PhysXWebBindings.cmake
+  s_3754ebc6b108f2::t_c2cc4844335d54 61,75
+  s_3754ebc6b108f2::t_266cd3f92ea4cb 27
+physx/source/compiler/cmake/emscripten/CMakeLists.txt
+  s_3754ebc6b108f2::t_c2cc4844335d54 32-34,37,59-65,88
+physx/source/physxwebbindings/src/binding/QueryBinding.h
+  s_3754ebc6b108f2::t_de746d630c3f46 108,121-131,157,169,172,181,184,203,206,210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c534e8ef294ba5fa7f6993fab8c8910b035dc91d",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
