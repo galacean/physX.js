@@ -1,0 +1,23 @@
+physx/source/physxwebbindings/src/binding/ShapeBinding.h
+  s_3754ebc6b108f2::t_aafa8f4325a0ea 28-44,73,168
+physx/source/physxwebbindings/src/binding/SceneBinding.h
+  s_3754ebc6b108f2::t_aafa8f4325a0ea 47-66,74,80,84,93-96,99-112,114-123,128-131,135-138,146-155,158,162-164,201,209,293-297
+physx/source/physxwebbindings/src/binding/CookingBinding.h
+  s_3754ebc6b108f2::t_aafa8f4325a0ea 139,148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3178ca6408d60fcff95938f4b8ccc437fe9a34bf",
+  "prompts": {},
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
