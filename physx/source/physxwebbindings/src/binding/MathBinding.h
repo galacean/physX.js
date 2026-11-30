@@ -14,7 +14,6 @@ EMSCRIPTEN_BINDINGS(physx_math) {
     // Define PxsetCMassLocalPoseec3, PxQuat and PxTransform as value objects to allow sumerian Vector3
     // and Quaternion to be used directly without the need to free the memory
     value_object<PxVec3>("PxVec3").field("x", &PxVec3::x).field("y", &PxVec3::y).field("z", &PxVec3::z);
-    register_vector<PxVec3>("PxVec3Vector");
     value_object<PxQuat>("PxQuat")
             .field("x", &PxQuat::x)
             .field("y", &PxQuat::y)
@@ -26,5 +25,4 @@ EMSCRIPTEN_BINDINGS(physx_math) {
             .field("y", &PxExtendedVec3::y)
             .field("z", &PxExtendedVec3::z);
 
-    enum_<PxIDENTITY>("PxIDENTITY").value("PxIdentity", PxIDENTITY::PxIdentity);
 }

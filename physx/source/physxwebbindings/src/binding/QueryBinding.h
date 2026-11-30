@@ -105,6 +105,7 @@ class PxSceneQueries {
     std::vector<SceneQueryHit> _hits;
     std::vector<PxU32> _shapeIDs;
     std::vector<PxU32> _excluded;
+    std::array<PxU32, 2> _result;
 
     SceneQueryFilter makeFilter(PxU32 mask, bool single, bool includeTriggers, const val &excluded) {
         _excluded.clear();
@@ -117,9 +118,17 @@ class PxSceneQueries {
         return SceneQueryFilter(mask, single, _excluded, includeTriggers);
     }
 
-    val hitValues() const {
-        // Borrowed until the next query; layout is ID, distance, position.xyz, normal.xyz, triangle index
-        return val(typed_memory_view(_hits.size() * 9, reinterpret_cast<const double *>(_hits.data())));
+    template <typename T>
+    uintptr_t publish(const T *values, PxU32 length) {
+        if (!length) return 0;
+        // The returned address points to two Uint32 lanes: element offset and length.
+        _result = {static_cast<PxU32>(reinterpret_cast<uintptr_t>(values) / sizeof(T)), length};
+        return reinterpret_cast<uintptr_t>(_result.data());
+    }
+
+    uintptr_t hitRange() {
+        // Cast records are ID, distance, position.xyz, normal.xyz and triangle index.
+        return publish(reinterpret_cast<const double *>(_hits.data()), static_cast<PxU32>(_hits.size() * 9));
     }
 
     static PxHitFlags castHitFlags(bool hitBackfaces) {
@@ -145,7 +154,7 @@ class PxSceneQueries {
 public:
     explicit PxSceneQueries(PxScene *scene) : _scene(scene) {}
 
-    val raycast(const PxVec3 &origin, const PxVec3 &direction, PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
+    uintptr_t raycast(const PxVec3 &origin, const PxVec3 &direction, PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
         _hits.clear();
         if (_scene && distance > 0 && PxIsFinite(distance) && origin.isFinite() && direction.isFinite() &&
             direction.magnitudeSquared() > 0) {
@@ -157,10 +166,10 @@ public:
                 _hits.emplace_back(result.block);
             }
         }
-        return hitValues();
+        return hitRange();
     }
 
-    val raycastAll(const PxVec3 &origin, const PxVec3 &direction, PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
+    uintptr_t raycastAll(const PxVec3 &origin, const PxVec3 &direction, PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces) {
         _hits.clear();
         if (_scene && distance > 0 && PxIsFinite(distance) && origin.isFinite() && direction.isFinite() &&
             direction.magnitudeSquared() > 0) {
@@ -169,10 +178,10 @@ public:
             _scene->raycast(origin, direction.getNormalized(), distance, result, castHitFlags(hitBackfaces),
                             castFilterData(), &filter);
         }
-        return hitValues();
+        return hitRange();
     }
 
-    val sweep(const PxGeometry &geometry, const PxTransform &pose, const PxVec3 &direction,
+    uintptr_t sweep(const PxGeometry &geometry, const PxTransform &pose, const PxVec3 &direction,
               PxReal distance, PxU32 layerMask, bool includeTriggers, const val &excluded, bool hitBackfaces, bool all) {
         _hits.clear();
         if (_scene && distance > 0 && PxIsFinite(distance) && pose.isSane() && direction.isFinite() &&
@@ -191,14 +200,14 @@ public:
                 if (result.hasBlock) _hits.emplace_back(result.block);
             }
         }
-        return hitValues();
+        return hitRange();
     }
 
-    val overlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers, const val &excluded) {
+    uintptr_t overlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers, const val &excluded) {
         _shapeIDs.clear();
         OverlapCollector result(_overlapTouches.data(), kTouchCount, _shapeIDs);
         queryOverlap(geometry, pose, layerMask, includeTriggers, excluded, result);
-        return val(typed_memory_view(_shapeIDs.size(), _shapeIDs.data()));
+        return publish(_shapeIDs.data(), static_cast<PxU32>(_shapeIDs.size()));
     }
 
     bool checkOverlap(const PxGeometry &geometry, const PxTransform &pose, PxU32 layerMask, bool includeTriggers, const val &excluded) {

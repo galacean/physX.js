@@ -53,9 +53,6 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
                           return material.setRestitutionCombineMode(PxCombineMode::Enum(mode));
                       })); // ✅
 
-    register_vector<PxMaterial *>("VectorPxMaterial"); // ✅
-    // setMaterials has 'PxMaterial**' as an input, which is not representable with embind
-    // This is overrided to use std::vector<PxMaterial*>
     class_<PxShape>("PxShape") // ✅
             .function("release", &PxShape::release) // ✅
             .function("getGlobalPose", &shapeWorldPose)

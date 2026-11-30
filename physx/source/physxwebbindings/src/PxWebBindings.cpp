@@ -1,9 +1,6 @@
 
 #include <emscripten.h>
 #include <emscripten/bind.h>
-#include <PsSocket.h>
-
-#include <chrono>
 
 #include "BindingHelper.h"
 #include "binding/ActorBinding.h"
@@ -45,7 +42,6 @@ EMSCRIPTEN_BINDINGS(physx) {
     function("PxCreateFoundation", &PxCreateFoundation, allow_raw_pointers());
     function("PxInitExtensions", &PxInitExtensions, allow_raw_pointers());
     function("PxCloseExtensions", &PxCloseExtensions, allow_raw_pointers());
-    function("PxDefaultCpuDispatcherCreate", &PxDefaultCpuDispatcherCreate, allow_raw_pointers());
     function("PxCreatePhysics", optional_override([](PxU32 version, PxFoundation &foundation,
                                                     const PxTolerancesScale &scale, bool trackAllocations, PxPvd *pvd) {
         PxPhysics *physics = PxCreateBasePhysics(version, foundation, scale, trackAllocations, pvd);
@@ -79,22 +75,12 @@ EMSCRIPTEN_BINDINGS(physx) {
             .function("createFixedJoint", &createJoint<PxFixedJointCreate>, allow_raw_pointers())
             .function("createRevoluteJoint", &createJoint<PxRevoluteJointCreate>, allow_raw_pointers())
             .function("createDistanceJoint", &createJoint<PxDistanceJointCreate>, allow_raw_pointers())
-            .function("createPrismaticJoint", &createJoint<PxPrismaticJointCreate>, allow_raw_pointers())
             .function("createD6Joint", &createJoint<PxD6JointCreate>, allow_raw_pointers());
 
     class_<PxErrorCallback>("PxErrorCallback");
     class_<PxDefaultErrorCallback, base<PxErrorCallback>>("PxDefaultErrorCallback").constructor<>();
 
-    class_<PxCpuDispatcher>("PxCpuDispatcher");
     class_<PxBVHStructure>("PxBVHStructure");
-    class_<PxBaseTask>("PxBaseTask");
-    class_<PxDefaultCpuDispatcher, base<PxCpuDispatcher>>("PxDefaultCpuDispatcher");
-
-    class_<PxFilterData>("PxFilterData");
-    class_<PxPairFlags>("PxPairFlags");
-    class_<PxFilterFlags>("PxFilterFlags");
-    enum_<PxPairFlag::Enum>("PxPairFlag");
-    enum_<PxFilterFlag::Enum>("PxFilterFlag");
 }
 
 namespace emscripten {
