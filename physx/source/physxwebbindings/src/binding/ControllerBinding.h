@@ -252,14 +252,6 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
             .property("radius", &PxCapsuleControllerDesc::radius)               // ✅
             .property("height", &PxCapsuleControllerDesc::height)               // ✅
             .property("climbingMode", &PxCapsuleControllerDesc::climbingMode);  // ✅
-    /** PhysXBoxCharacterControllerDesc ✅ */
-    class_<PxBoxControllerDesc, base<PxControllerDesc>>("PxBoxControllerDesc")
-            .constructor<>()
-            // .function("isValid", &PxBoxControllerDesc::isValid)
-            // // .function("setToDefault", &PxBoxControllerDesc::setToDefault)            // ✅
-            .property("halfForwardExtent", &PxBoxControllerDesc::halfForwardExtent)  // ✅
-            .property("halfHeight", &PxBoxControllerDesc::halfHeight)                // ✅
-            .property("halfSideExtent", &PxBoxControllerDesc::halfSideExtent);       // ✅
 
     /** PhysXCharacterController ✅ */
     class_<PxController>("PxController")
@@ -347,25 +339,6 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
                                  static_cast<PxCapsuleController &>(ctrl).setClimbingMode(
                                          PxCapsuleClimbingMode::Enum(mode));
                       }))
-            /** PxBoxController ✅ */
-            .function("setHalfHeight", optional_override([](PxController &ctrl, PxF32 halfHeight) {
-                          if (ctrl.getType() == PxControllerShapeType::eBOX && PxIsFinite(halfHeight) &&
-                              halfHeight > 0.0f) {
-                              static_cast<PxBoxController *>(&ctrl)->setHalfHeight(halfHeight);
-                          }
-                      }))  // ✅
-            .function("setHalfSideExtent", optional_override([](PxController &ctrl, PxF32 halfSideExtent) {
-                          if (ctrl.getType() == PxControllerShapeType::eBOX && PxIsFinite(halfSideExtent) &&
-                              halfSideExtent > 0.0f) {
-                              static_cast<PxBoxController *>(&ctrl)->setHalfSideExtent(halfSideExtent);
-                          }
-                      }))  // ✅
-            .function("setHalfForwardExtent", optional_override([](PxController &ctrl, PxF32 halfForwardExtent) {
-                          if (ctrl.getType() == PxControllerShapeType::eBOX && PxIsFinite(halfForwardExtent) &&
-                              halfForwardExtent > 0.0f) {
-                              static_cast<PxBoxController *>(&ctrl)->setHalfForwardExtent(halfForwardExtent);
-                          }
-                      }))  // ✅
             .function("setUUID", optional_override([](PxController &ctrl, uint32_t uuid) {
                           if (PxShape *shape = getControllerShape(ctrl)) {
                               setUUID(*shape, uuid);

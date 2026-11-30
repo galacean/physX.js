@@ -44,8 +44,26 @@ inline val getDebugLines(PxScene &scene) {
     return val(typed_memory_view(bytes, reinterpret_cast<const PxU8 *>(buffer.getLines())));
 }
 
-struct PxSimulationEventCallbackWrapper : public wrapper<PxSimulationEventCallback> {
-    EMSCRIPTEN_WRAPPER(explicit PxSimulationEventCallbackWrapper)
+class PxSceneEvents final : public PxSimulationEventCallback {
+public:
+    void clear() {
+        events.clear();
+        contacts.clear();
+    }
+
+    uintptr_t read() {
+        if (events.empty()) return 0;
+        header[0] = reinterpret_cast<uintptr_t>(events.data()) / sizeof(PxU32);
+        header[1] = static_cast<PxU32>(events.size());
+        header[2] = reinterpret_cast<uintptr_t>(contacts.data()) / sizeof(float);
+        return reinterpret_cast<uintptr_t>(header);
+    }
+
+    void releaseMemory() {
+        std::vector<PxU32>().swap(events);
+        std::vector<float>().swap(contacts);
+        std::vector<PxContactPairPoint>().swap(contactPoints);
+    }
 
     void onConstraintBreak(PxConstraintInfo *constraints, PxU32 count) override {
         for (PxU32 i = 0; i < count; ++i) {
@@ -53,17 +71,17 @@ struct PxSimulationEventCallbackWrapper : public wrapper<PxSimulationEventCallba
             if (info.type == PxConstraintExtIDs::eJOINT) {
                 const auto *joint = static_cast<const PxJoint *>(info.externalReference);
                 const auto id = static_cast<PxU32>(reinterpret_cast<uintptr_t>(joint->userData));
-                if (id) call<void>("onJointBreak", id);
+                if (id) record(JointBreak, id);
             }
         }
     }
 
     void onWake(PxActor **actors, PxU32 count) override {
-        notifyBodySleepChanged(actors, count, false);
+        recordBodyEvents(actors, count, BodyWake);
     }
 
     void onSleep(PxActor **actors, PxU32 count) override {
-        notifyBodySleepChanged(actors, count, true);
+        recordBodyEvents(actors, count, BodySleep);
     }
 
     void onContact(const PxContactPairHeader &header, const PxContactPair *pairs, PxU32 nbPairs) override {
@@ -72,55 +90,52 @@ struct PxSimulationEventCallbackWrapper : public wrapper<PxSimulationEventCallba
             return;
         }
 
-        for (PxU32 i = 0; i < nbPairs; i++) {
-            const PxContactPair &cp = pairs[i];
-            if (cp.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_0) ||
-                cp.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_1) || !cp.shapes[0] || !cp.shapes[1]) {
+        for (PxU32 i = 0; i < nbPairs; ++i) {
+            const PxContactPair &pair = pairs[i];
+            if (pair.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_0) ||
+                pair.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_1) || !pair.shapes[0] || !pair.shapes[1]) {
                 continue;
             }
-            contactPoints.resize(cp.contactCount);
-            const PxU32 count = cp.extractContacts(contactPoints.data(), cp.contactCount);
-            contactValues.resize(count * 10);
-            for (PxU32 j = 0; j < count; ++j) {
-                const PxContactPairPoint &point = contactPoints[j];
-                float *out = contactValues.data() + j * 10;
-                out[0] = point.position.x; out[1] = point.position.y; out[2] = point.position.z;
-                out[3] = point.normal.x; out[4] = point.normal.y; out[5] = point.normal.z;
-                out[6] = point.impulse.x; out[7] = point.impulse.y; out[8] = point.impulse.z;
-                out[9] = point.separation;
+
+            const PxU32 offset = static_cast<PxU32>(contacts.size());
+            PxU32 count = 0;
+            if (pair.contactCount) {
+                contactPoints.resize(pair.contactCount);
+                count = pair.extractContacts(contactPoints.data(), pair.contactCount);
+                for (PxU32 j = 0; j < count; ++j) {
+                    const PxContactPairPoint &point = contactPoints[j];
+                    contacts.insert(contacts.end(), {
+                        point.position.x, point.position.y, point.position.z,
+                        point.normal.x, point.normal.y, point.normal.z,
+                        point.impulse.x, point.impulse.y, point.impulse.z, point.separation
+                    });
+                }
             }
-            const PxU32 shape0ID = getUUID(cp.shapes[0]);
-            const PxU32 shape1ID = getUUID(cp.shapes[1]);
-            const val contacts(typed_memory_view(contactValues.size(), contactValues.data()));
-            const bool isFound = cp.events.isSet(PxPairFlag::eNOTIFY_TOUCH_FOUND);
-            const bool isPersists = cp.events.isSet(PxPairFlag::eNOTIFY_TOUCH_PERSISTS);
-            const bool isLost = cp.events.isSet(PxPairFlag::eNOTIFY_TOUCH_LOST);
-            const bool isPureCCDRetouch =
-                !isFound && !isPersists && !isLost && cp.events.isSet(PxPairFlag::eNOTIFY_TOUCH_CCD);
-            if (isFound || isPureCCDRetouch) {
-                call<void>("onContactBegin", shape0ID, shape1ID, count, contacts);
-            }
-            if (isPersists) {
-                call<void>("onContactPersist", shape0ID, shape1ID, count, contacts);
-            }
-            if (isLost) {
-                call<void>("onContactEnd", shape0ID, shape1ID, count, contacts);
-            }
+
+            const PxU32 first = getUUID(pair.shapes[0]);
+            const PxU32 second = getUUID(pair.shapes[1]);
+            const bool found = pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_FOUND);
+            const bool persists = pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_PERSISTS);
+            const bool lost = pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_LOST);
+            const bool retouch = !found && !persists && !lost && pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_CCD);
+            if (found || retouch) record(ContactBegin, first, second, count, offset);
+            if (persists) record(ContactPersist, first, second, count, offset);
+            if (lost) record(ContactEnd, first, second, count, offset);
         }
     }
 
     void onTrigger(PxTriggerPair *pairs, PxU32 count) override {
-        for (PxU32 i = 0; i < count; i++) {
-            const PxTriggerPair &tp = pairs[i];
-            if (tp.flags.isSet(PxTriggerPairFlag::Enum::eREMOVED_SHAPE_OTHER) ||
-                tp.flags.isSet(PxTriggerPairFlag::Enum::eREMOVED_SHAPE_TRIGGER) || !tp.triggerShape || !tp.otherShape) {
+        for (PxU32 i = 0; i < count; ++i) {
+            const PxTriggerPair &pair = pairs[i];
+            if (pair.flags.isSet(PxTriggerPairFlag::eREMOVED_SHAPE_OTHER) ||
+                pair.flags.isSet(PxTriggerPairFlag::eREMOVED_SHAPE_TRIGGER) || !pair.triggerShape || !pair.otherShape) {
                 continue;
             }
 
-            if (tp.status & PxPairFlag::eNOTIFY_TOUCH_FOUND) {
-                call<void>("onTriggerBegin", getUUID(tp.triggerShape), getUUID(tp.otherShape));
-            } else if (tp.status & PxPairFlag::eNOTIFY_TOUCH_LOST) {
-                call<void>("onTriggerEnd", getUUID(tp.triggerShape), getUUID(tp.otherShape));
+            if (pair.status & PxPairFlag::eNOTIFY_TOUCH_FOUND) {
+                record(TriggerBegin, getUUID(pair.triggerShape), getUUID(pair.otherShape));
+            } else if (pair.status & PxPairFlag::eNOTIFY_TOUCH_LOST) {
+                record(TriggerEnd, getUUID(pair.triggerShape), getUUID(pair.otherShape));
             }
         }
     }
@@ -128,15 +143,26 @@ struct PxSimulationEventCallbackWrapper : public wrapper<PxSimulationEventCallba
     void onAdvance(const PxRigidBody *const *, const PxTransform *, const PxU32) override {}
 
 private:
-    void notifyBodySleepChanged(PxActor **actors, PxU32 count, bool sleeping) {
+    // Keep the event tags in sync with SceneEventType in PhysXPhysicsScene.
+    enum Kind : PxU32 {
+        ContactBegin, ContactPersist, ContactEnd, TriggerBegin, TriggerEnd, BodySleep, BodyWake, JointBreak
+    };
+
+    void record(Kind kind, PxU32 first, PxU32 second = 0, PxU32 count = 0, PxU32 offset = 0) {
+        events.insert(events.end(), {kind, first, second, count, offset});
+    }
+
+    void recordBodyEvents(PxActor **actors, PxU32 count, Kind kind) {
         for (PxU32 i = 0; i < count; ++i) {
             const auto id = static_cast<PxU32>(reinterpret_cast<uintptr_t>(actors[i]->userData));
-            if (id) call<void>("onBodySleepChanged", id, sleeping);
+            if (id) record(kind, id);
         }
     }
 
+    PxU32 header[3];
+    std::vector<PxU32> events;
+    std::vector<float> contacts;
     std::vector<PxContactPairPoint> contactPoints;
-    std::vector<float> contactValues;
 };
 
 inline void releaseDefaultCpuDispatcher(PxCpuDispatcher *dispatcher) {
@@ -172,7 +198,7 @@ inline PxScene *createSceneWithOwnedDispatcher(PxPhysics &physics, const PxScene
     return scene;
 }
 
-PxSceneDesc *getDefaultSceneDesc(PxTolerancesScale &scale, int numThreads, PxSimulationEventCallback *callback) {
+PxSceneDesc *getDefaultSceneDesc(PxTolerancesScale &scale, int numThreads, PxSceneEvents *events) {
     auto *sceneDesc = new PxSceneDesc(scale);
     sceneDesc->gravity = PxVec3(0.0f, -9.81f, 0.0f);
     // Defer dispatcher allocation to createSceneWithOwnedDispatcher so each scene owns its own dispatcher even when
@@ -180,7 +206,7 @@ PxSceneDesc *getDefaultSceneDesc(PxTolerancesScale &scale, int numThreads, PxSim
     sceneDesc->cpuDispatcher = nullptr;
     sceneDesc->userData = reinterpret_cast<void *>(static_cast<uintptr_t>(numThreads > 0 ? numThreads : 0));
     sceneDesc->filterShader = physx::simulationFilterShader;
-    sceneDesc->simulationEventCallback = callback;
+    sceneDesc->simulationEventCallback = events;
     sceneDesc->flags |= PxSceneFlag::eENABLE_CCD;
     return sceneDesc;
 }
@@ -264,8 +290,11 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
     function("getGroup", &getGroupBinding, allow_raw_pointers());
     function("setGroup", &setGroupBinding, allow_raw_pointers());
 
-    class_<PxSimulationEventCallback>("PxSimulationEventCallback")
-            .allow_subclass<PxSimulationEventCallbackWrapper>("PxSimulationEventCallbackWrapper"); // ✅
+    class_<PxSceneEvents>("PxSceneEvents")
+            .constructor<>()
+            .function("clear", &PxSceneEvents::clear)
+            .function("read", &PxSceneEvents::read)
+            .function("releaseMemory", &PxSceneEvents::releaseMemory);
 
     class_<PxContactModificationCallback>("PxContactModificationCallback")
             .constructor<val>()

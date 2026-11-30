@@ -25,6 +25,23 @@ static PxTransform shapeWorldPose(const PxShape &shape) {
     return actor->getGlobalPose() * local;
 }
 
+static uintptr_t shapePointDistance(const PxShape &shape, const PxVec3 &point) {
+    const PxGeometryHolder geometry = shape.getGeometry();
+    const PxTransform pose = shapeWorldPose(shape);
+    if (!point.isFinite() || !pose.isSane() || !PxGeometryQuery::isValid(geometry.any())) return 0;
+
+    PxVec3 closest(PxZero);
+    const PxReal distance = PxGeometryQuery::pointDistance(point, geometry.any(), pose, &closest);
+    if (!(distance >= 0.0f)) return 0;
+
+    static float result[4];
+    result[0] = closest.x;
+    result[1] = closest.y;
+    result[2] = closest.z;
+    result[3] = distance;
+    return reinterpret_cast<uintptr_t>(result);
+}
+
 static void setShapeFlags(PxShape &shape, PxShapeFlags previous, PxShapeFlags flags) {
     shape.setFlags(flags);
     const PxShapeFlags changed = previous ^ shape.getFlags();
@@ -34,8 +51,6 @@ static void setShapeFlags(PxShape &shape, PxShapeFlags previous, PxShapeFlags fl
 }
 
 EMSCRIPTEN_BINDINGS(physx_shape) {
-    function("PxCreatePlane", &PxCreatePlane, allow_raw_pointers());
-
     // enum_<PxCombineMode::Enum>("PxCombineMode")
     //         .value("eAVERAGE", PxCombineMode::Enum::eAVERAGE)
     //         .value("eMIN", PxCombineMode::Enum::eMIN)
@@ -55,7 +70,7 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
 
     class_<PxShape>("PxShape") // ✅
             .function("release", &PxShape::release) // ✅
-            .function("getGlobalPose", &shapeWorldPose)
+            .function("pointDistance", &shapePointDistance)
             .function("getWorldBounds", optional_override([](const PxShape &shape, const val &min, const val &max) {
                           const PxBounds3 bounds = PxGeometryQuery::getWorldBounds(shape.getGeometry().any(), shapeWorldPose(shape), 1.0f);
                           min.call<void>("set", bounds.minimum.x, bounds.minimum.y, bounds.minimum.z);
@@ -150,19 +165,7 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
     //         .value("eVISUALIZATION", PxShapeFlag::Enum::eVISUALIZATION);
 
     /** PhysXColliderShape ✅ */
-    class_<PxGeometry>("PxGeometry")
-            .function("pointDistance", optional_override([](PxGeometry &geometry,
-            PxTransform &pose, PxVec3 &point) {
-                PxVec3 closestPoint = PxVec3(0.0f);
-                PxReal distance = -1.0f;
-                if (point.isFinite() && pose.isSane() && PxGeometryQuery::isValid(geometry)) {
-                    distance = PxGeometryQuery::pointDistance(point, geometry, pose, &closestPoint);
-                }
-                val res = val::object();
-                res.set("distance", distance);
-                res.set("closestPoint", closestPoint);
-                return res;
-            })); // ✅
+    class_<PxGeometry>("PxGeometry");
     /** PhysXBoxColliderShape ✅ */
     class_<PxBoxGeometry, base<PxGeometry>>("PxBoxGeometry")
             .constructor<>()
@@ -183,8 +186,6 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
             // .function("isValid", &PxCapsuleGeometry::isValid);
     /** PhysXCapsuleColliderShape ✅ */
     class_<PxPlaneGeometry, base<PxGeometry>>("PxPlaneGeometry").constructor<>();
-
-    class_<PxPlane>("PxPlane").constructor<float, float, float, float>();
 }
 
 namespace emscripten {
