@@ -46,12 +46,13 @@ inline val getDebugLines(PxScene &scene) {
 
 class PxSceneEvents final : public PxSimulationEventCallback {
 public:
-    void clear() {
+    uintptr_t step(PxScene &scene, PxReal elapsedTime) {
         events.clear();
         contacts.clear();
-    }
-
-    uintptr_t read() {
+        if (PxIsFinite(elapsedTime) && elapsedTime > 0.0f) {
+            scene.simulate(elapsedTime, nullptr, nullptr, 0, true);
+            scene.fetchResults(true);
+        }
         if (events.empty()) return 0;
         header[0] = reinterpret_cast<uintptr_t>(events.data()) / sizeof(PxU32);
         header[1] = static_cast<PxU32>(events.size());
@@ -292,8 +293,7 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
 
     class_<PxSceneEvents>("PxSceneEvents")
             .constructor<>()
-            .function("clear", &PxSceneEvents::clear)
-            .function("read", &PxSceneEvents::read)
+            .function("step", &PxSceneEvents::step)
             .function("releaseMemory", &PxSceneEvents::releaseMemory);
 
     class_<PxContactModificationCallback>("PxContactModificationCallback")

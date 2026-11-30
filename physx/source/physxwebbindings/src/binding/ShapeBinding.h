@@ -7,7 +7,6 @@
 #include "../BindingHelper.h"
 #include "../SimulationFilterShader.h"
 #include "PxPhysicsAPI.h"
-#include "QueryBinding.h"
 
 using namespace physx;
 using namespace emscripten;
