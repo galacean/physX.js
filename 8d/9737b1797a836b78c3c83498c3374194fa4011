@@ -1,0 +1,19 @@
+physx/source/physxwebbindings/src/binding/ActorBinding.h
+  s_2180d985f4e67c::t_2ae057b49e6b3b 79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8d9737b1797a836b78c3c83498c3374194fa4011",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
