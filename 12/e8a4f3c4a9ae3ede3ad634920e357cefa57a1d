@@ -1,0 +1,23 @@
+README.md
+  s_2180d985f4e67c::t_83bdacd3ab1358 34-38
+physx/source/physxwebbindings/src/PxWebBindings.cpp
+  s_2180d985f4e67c::t_56e9a94a4c471f 4,31-80,96-101,123-127
+physx/source/physxwebbindings/src/binding/CookingBinding.h
+  s_2180d985f4e67c::t_c4843ea56b106a 172-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "12e8a4f3c4a9ae3ede3ad634920e357cefa57a1d",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
