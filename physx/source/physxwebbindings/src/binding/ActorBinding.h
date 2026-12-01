@@ -76,7 +76,7 @@ inline bool addExplosionForce(PxRigidBody &body, PxReal strength, const PxVec3 &
 }
 
 EMSCRIPTEN_BINDINGS(physx_actor) {
-    enum_<PxForceMode::Enum>("PxForceMode")
+    enum_<PxForceMode::Enum>("PxForceMode", enum_value_type::number)
             .value("eFORCE", PxForceMode::eFORCE)
             .value("eIMPULSE", PxForceMode::eIMPULSE)
             .value("eVELOCITY_CHANGE", PxForceMode::eVELOCITY_CHANGE)
