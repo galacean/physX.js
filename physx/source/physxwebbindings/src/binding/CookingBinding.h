@@ -169,6 +169,11 @@ EMSCRIPTEN_BINDINGS(physx_cooking) {
     class_<PxCooking>("PxCooking")
             .function("release", &PxCooking::release)
             .function("setParams", &PxCooking::setParams)
+            .function("setMeshPreprocessFlags", optional_override([](PxCooking &cooking, PxU32 flags) {
+                PxCookingParams params = cooking.getParams();
+                setCookingMeshPreprocessParams(params, flags);
+                cooking.setParams(params);
+            }))
             .function("createConvexMesh",
                       optional_override([](PxCooking &cooking, int vertices, PxU32 vertCount, PxPhysics &physics) {
                           return createConvexMeshFromBuffer(vertices, vertCount, cooking, physics);

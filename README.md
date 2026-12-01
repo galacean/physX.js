@@ -31,6 +31,11 @@ Build outputs:
 
 For each variant, the classic `.js` loader and the `.mjs` default factory use the same `.wasm` file.
 
+After loading a module, call `createPhysicsRuntime()` to initialize physics, cooking and extensions with the Galacean
+defaults. Each module supports one live Foundation. The factory returns `null` if initialization fails.
+The runtime owns the objects returned by `getPhysics()` and `getCooking()`. Release your scenes, actors and other
+resources first, then call `runtime.delete()` to release the runtime and its dependencies.
+
 ## Development
 
 PhysX source and its build system live under `physx/`, with shared foundation code under `pxshared/`. The Embind entry
