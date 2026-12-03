@@ -1,7 +1,6 @@
 
 #pragma once
 
-#include <cmath>
 #include <cstdint>
 #include <emscripten.h>
 #include <emscripten/bind.h>
@@ -12,22 +11,22 @@
 using namespace physx;
 using namespace emscripten;
 
-inline bool sanitizeNonNegativeMaxF32(PxReal &value) {
-    if (std::isnan(value)) {
-        return false;
-    }
-    if (value < 0.0f) {
-        value = 0.0f;
-    } else if (value > PX_MAX_F32) {
-        value = PX_MAX_F32;
-    }
-    return true;
+static PxReal hingeVelocity(const PxRevoluteJoint &joint) {
+    PxRigidActor *actor0, *actor1;
+    joint.getActors(actor0, actor1);
+    const auto *body0 = actor0 ? actor0->is<PxRigidBody>() : nullptr;
+    const auto *body1 = actor1 ? actor1->is<PxRigidBody>() : nullptr;
+    const PxVec3 angular0 = body0 ? body0->getAngularVelocity() : PxVec3(PxZero);
+    const PxVec3 angular1 = body1 ? body1->getAngularVelocity() : PxVec3(PxZero);
+    const PxQuat rotation0 = actor0 ? actor0->getGlobalPose().q : PxQuat(PxIdentity);
+    const PxVec3 axis = (rotation0 * joint.getLocalPose(PxJointActorIndex::eACTOR0).q).getBasisVector0();
+    const PxReal velocity = (angular1 - angular0).dot(axis);
+    return velocity == 0.0f ? 0.0f : velocity;
 }
 
 EMSCRIPTEN_BINDINGS(physx_joint) {
     /* PhysXJoint ✅ */
     class_<PxJoint>("PxJoint")
-            .function("setActors", &PxJoint::setActors, allow_raw_pointers())
             .function("setLocalPose",
                       optional_override([](PxJoint &joint, PxU32 actorIndex, const PxVec3 &position, const PxQuat &rotation) {
                           if (!position.isFinite() || !rotation.isSane()) {
@@ -35,12 +34,7 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
                           }
                           joint.setLocalPose(PxJointActorIndex::Enum(actorIndex), PxTransform(position, rotation));
                       }))  // ✅
-            .function("setBreakForce", optional_override([](PxJoint &joint, PxReal force, PxReal torque) {
-                          if (!sanitizeNonNegativeMaxF32(force) || !sanitizeNonNegativeMaxF32(torque)) {
-                              return;
-                          }
-                          joint.setBreakForce(force, torque);
-                      }))  // ✅
+            .function("setBreakForce", &PxJoint::setBreakForce)
             .function("setBreakEventId", optional_override([](PxJoint &joint, PxU32 id) {
                           joint.userData = reinterpret_cast<void *>(static_cast<uintptr_t>(id));
                       }))
@@ -48,17 +42,9 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
                           return joint.getConstraintFlags().isSet(PxConstraintFlag::eBROKEN);
                       }))
             .function("setInvMassScale0", &PxJoint::setInvMassScale0)
-            .function("setInvInertiaScale0", optional_override([](PxJoint &joint, PxReal invInertiaScale) {
-                          if (PxIsFinite(invInertiaScale) && invInertiaScale >= 0.0f) {
-                              joint.setInvInertiaScale0(invInertiaScale);
-                          }
-                      }))  // ✅
+            .function("setInvInertiaScale0", &PxJoint::setInvInertiaScale0)
             .function("setInvMassScale1", &PxJoint::setInvMassScale1)
-            .function("setInvInertiaScale1", optional_override([](PxJoint &joint, PxReal invInertiaScale) {
-                          if (PxIsFinite(invInertiaScale) && invInertiaScale >= 0.0f) {
-                              joint.setInvInertiaScale1(invInertiaScale);
-                          }
-                      }))  // ✅
+            .function("setInvInertiaScale1", &PxJoint::setInvInertiaScale1)
             .function("release", &PxJoint::release); // ✅
     /* PhysXFixedJoint ✅ */
     class_<PxFixedJoint, base<PxJoint>>("PxFixedJoint");
@@ -67,7 +53,7 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
     /* PhysXHingeJoint ✅ */
     class_<PxRevoluteJoint, base<PxJoint>>("PxRevoluteJoint")
             .function("getAngle", &PxRevoluteJoint::getAngle)        // ✅
-            .function("getVelocity", &PxRevoluteJoint::getVelocity)  // ✅
+            .function("getVelocity", &hingeVelocity)  // ✅
             .function("setHardLimit", optional_override([](PxRevoluteJoint &joint, PxReal lowerLimit, PxReal upperLimit,
                                                            PxReal contactDist) {
                           PxJointAngularLimitPair limit(lowerLimit, upperLimit, contactDist);
@@ -82,22 +68,9 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
                               joint.setLimit(limit);
                           }
                       }))  // ✅
-            .function("setDriveVelocity",
-                      optional_override([](PxRevoluteJoint &joint, PxReal velocity, bool autowake) {
-                          if (PxIsFinite(velocity)) {
-                              joint.setDriveVelocity(velocity, autowake);
-                          }
-                      }))  // ✅
-            .function("setDriveForceLimit", optional_override([](PxRevoluteJoint &joint, PxReal forceLimit) {
-                          if (sanitizeNonNegativeMaxF32(forceLimit)) {
-                              joint.setDriveForceLimit(forceLimit);
-                          }
-                      }))  // ✅
-            .function("setDriveGearRatio", optional_override([](PxRevoluteJoint &joint, PxReal gearRatio) {
-                          if (PxIsFinite(gearRatio) && gearRatio > 0.0f) {
-                              joint.setDriveGearRatio(gearRatio);
-                          }
-                      }))  // ✅
+            .function("setDriveVelocity", &PxRevoluteJoint::setDriveVelocity)
+            .function("setDriveForceLimit", &PxRevoluteJoint::setDriveForceLimit)
+            .function("setDriveGearRatio", &PxRevoluteJoint::setDriveGearRatio)
             .function("setRevoluteJointFlag", optional_override([](PxRevoluteJoint &joint, int flag, bool value) {
                           joint.setRevoluteJointFlag(PxRevoluteJointFlag::Enum(flag), value);
                       }));  // ✅
@@ -105,31 +78,11 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
             // .function("setProjectionAngularTolerance", &PxRevoluteJoint::setProjectionAngularTolerance);  // ✅
     /* PhysXSpringJoint ✅ */
     class_<PxDistanceJoint, base<PxJoint>>("PxDistanceJoint")
-            .function("setMinDistance", optional_override([](PxDistanceJoint &joint, PxReal distance) {
-                          if (PxIsFinite(distance)) {
-                              joint.setMinDistance(distance);
-                          }
-                      }))  // ✅
-            .function("setMaxDistance", optional_override([](PxDistanceJoint &joint, PxReal distance) {
-                          if (PxIsFinite(distance)) {
-                              joint.setMaxDistance(distance);
-                          }
-                      }))  // ✅
-            .function("setTolerance", optional_override([](PxDistanceJoint &joint, PxReal tolerance) {
-                          if (PxIsFinite(tolerance)) {
-                              joint.setTolerance(tolerance);
-                          }
-                      }))  // ✅
-            .function("setStiffness", optional_override([](PxDistanceJoint &joint, PxReal stiffness) {
-                          if (PxIsFinite(stiffness)) {
-                              joint.setStiffness(stiffness);
-                          }
-                      }))  // ✅
-            .function("setDamping", optional_override([](PxDistanceJoint &joint, PxReal damping) {
-                          if (PxIsFinite(damping)) {
-                              joint.setDamping(damping);
-                          }
-                      }))  // ✅
+            .function("setMinDistance", &PxDistanceJoint::setMinDistance)
+            .function("setMaxDistance", &PxDistanceJoint::setMaxDistance)
+            .function("setTolerance", &PxDistanceJoint::setTolerance)
+            .function("setStiffness", &PxDistanceJoint::setStiffness)
+            .function("setDamping", &PxDistanceJoint::setDamping)
             .function("setDistanceJointFlag", optional_override([](PxDistanceJoint &joint, int flag, bool value) {
                           joint.setDistanceJointFlag(PxDistanceJointFlag::Enum(flag), value);
                       }));  // ✅
