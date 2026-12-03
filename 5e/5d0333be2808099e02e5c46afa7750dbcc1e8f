@@ -1,0 +1,30 @@
+physx/source/physxwebbindings/src/binding/ActorBinding.h
+  s_a20fbf413cca3c::t_0c1f87cf3ccad8 17,92,114,116,118-120,122-124,127,129,131,157-158,160-161,171,174,176-177
+physx/source/physxwebbindings/src/binding/ControllerBinding.h
+  s_a20fbf413cca3c::t_bc4e2c3e2f6f5e 134,137,144,151-152,156-157,159-160
+physx/source/physxwebbindings/src/binding/JointBinding.h
+  s_a20fbf413cca3c::t_27567ad7e491e6 50,56,72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5e5d0333be2808099e02e5c46afa7750dbcc1e8f",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03195acd418689": 116,
+    "t_2fad356bde76ab": 116,
+    "t_c909b3908c4ff1": 116,
+    "t_d1921a923e2d22": 116,
+    "t_fb24d5e8119b01": 116
+  }
+}
