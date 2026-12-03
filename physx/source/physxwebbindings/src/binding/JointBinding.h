@@ -27,18 +27,10 @@ inline bool sanitizeNonNegativeMaxF32(PxReal &value) {
 EMSCRIPTEN_BINDINGS(physx_joint) {
     /* PhysXJoint ✅ */
     class_<PxJoint>("PxJoint")
-            .function("setActors",
-                      optional_override([](PxJoint &joint, PxRigidActor *actor0, PxRigidActor *actor1) {
-                          if (!areValidJointActors(actor0, actor1)) {
-                              return;
-                          }
-                          joint.setActors(actor0, actor1);
-                      }),
-                      allow_raw_pointers())  // ✅
+            .function("setActors", &PxJoint::setActors, allow_raw_pointers())
             .function("setLocalPose",
-                      optional_override([](PxJoint &joint, double actor, const PxVec3 &position, const PxQuat &rotation) {
-                          PxU32 actorIndex = 0;
-                          if (!tryParseIntRange(actor, 0u, 1u, actorIndex) || !position.isFinite() || !rotation.isSane()) {
+                      optional_override([](PxJoint &joint, PxU32 actorIndex, const PxVec3 &position, const PxQuat &rotation) {
+                          if (!position.isFinite() || !rotation.isSane()) {
                               return;
                           }
                           joint.setLocalPose(PxJointActorIndex::Enum(actorIndex), PxTransform(position, rotation));
@@ -49,25 +41,11 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
                           }
                           joint.setBreakForce(force, torque);
                       }))  // ✅
-            .function("setConstraintFlag", optional_override([](PxJoint &joint, int flag, bool value) {
-                          const int readOnlyMask = static_cast<int>(PxConstraintFlag::eBROKEN) |
-                                                   static_cast<int>(PxConstraintFlag::eGPU_COMPATIBLE);
-                          if ((flag & readOnlyMask) != 0) {
-                              return;
-                          }
-                          joint.setConstraintFlag(PxConstraintFlag::Enum(flag), value);
-                      }))  // ✅
             .function("setBreakEventId", optional_override([](PxJoint &joint, PxU32 id) {
                           joint.userData = reinterpret_cast<void *>(static_cast<uintptr_t>(id));
                       }))
             .function("isBroken", optional_override([](const PxJoint &joint) {
                           return joint.getConstraintFlags().isSet(PxConstraintFlag::eBROKEN);
-                      }))
-            .function("getReactionForce", optional_override([](const PxJoint &joint, const val &linear, const val &angular) {
-                          PxVec3 force, torque;
-                          joint.getConstraint()->getForce(force, torque);
-                          linear.call<void>("set", force.x, force.y, force.z);
-                          angular.call<void>("set", torque.x, torque.y, torque.z);
                       }))
             .function("setInvMassScale0", optional_override([](PxJoint &joint, PxReal invMassScale) {
                           if (PxIsFinite(invMassScale) && invMassScale >= 0.0f) {
@@ -179,54 +157,7 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
             //           }))                                                                                  // ✅
             // .function("setProjectionLinearTolerance", &PxPrismaticJoint::setProjectionLinearTolerance)     // ✅
             // .function("setProjectionAngularTolerance", &PxPrismaticJoint::setProjectionAngularTolerance);  // ✅
-    class_<PxD6Joint, base<PxJoint>>("PxD6Joint")
-            .function("setMotion", optional_override([](PxD6Joint &joint, PxU32 axis, PxU32 motion) {
-                          if (axis < PxD6Axis::eCOUNT && motion <= PxD6Motion::eFREE) {
-                              joint.setMotion(PxD6Axis::Enum(axis), PxD6Motion::Enum(motion));
-                          }
-                      }))
-            .function("setLinearLimit", optional_override([](PxD6Joint &joint, PxU32 axis, PxReal lower, PxReal upper,
-                                                             PxReal stiffness, PxReal damping) {
-                          const PxJointLinearLimitPair limit(lower, upper, PxSpring(stiffness, damping));
-                          if (axis <= PxD6Axis::eZ && limit.isValid()) {
-                              joint.setLinearLimit(PxD6Axis::Enum(axis), limit);
-                          }
-                      }))
-            .function("setTwistLimit", optional_override([](PxD6Joint &joint, PxReal lower, PxReal upper,
-                                                            PxReal stiffness, PxReal damping) {
-                          const PxJointAngularLimitPair limit(lower, upper, PxSpring(stiffness, damping));
-                          if (limit.isValid()) {
-                              joint.setTwistLimit(limit);
-                          }
-                      }))
-            .function("setSwingLimit", optional_override([](PxD6Joint &joint, PxReal y, PxReal z,
-                                                            PxReal stiffness, PxReal damping) {
-                          const PxJointLimitCone limit(y, z, PxSpring(stiffness, damping));
-                          if (limit.isValid()) {
-                              joint.setSwingLimit(limit);
-                          }
-                      }))
-            .function("setDrive", optional_override([](PxD6Joint &joint, PxU32 index, PxReal stiffness, PxReal damping,
-                                                       PxReal forceLimit, bool acceleration) {
-                          if (index < PxD6Drive::eCOUNT && sanitizeNonNegativeMaxF32(forceLimit)) {
-                              const PxD6JointDrive drive(stiffness, damping, forceLimit, acceleration);
-                              if (drive.isValid()) {
-                                  joint.setDrive(PxD6Drive::Enum(index), drive);
-                              }
-                          }
-                      }))
-            .function("setDrivePosition", optional_override([](PxD6Joint &joint, const PxVec3 &position,
-                                                               const PxQuat &rotation) {
-                          if (position.isFinite() && rotation.isSane()) {
-                              joint.setDrivePosition(PxTransform(position, rotation), false);
-                          }
-                      }))
-            .function("setDriveVelocity", optional_override([](PxD6Joint &joint, const PxVec3 &linear,
-                                                               const PxVec3 &angular) {
-                          if (linear.isFinite() && angular.isFinite()) {
-                              joint.setDriveVelocity(linear, angular, false);
-                          }
-                      }));
+
 }
 
 namespace emscripten {

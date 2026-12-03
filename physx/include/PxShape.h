@@ -110,21 +110,7 @@ struct PxShapeFlag
 
 		@see PxScene.getRenderBuffer() PxRenderBuffer PxVisualizationParameter
 		*/
-		eVISUALIZATION					= (1<<3),
-
-		/**
-		\brief Suppress contact reports when both shapes in the pair have this flag.
-
-		Collision response and trigger reports are independent of this flag.
-		*/
-		eDISABLE_CONTACT_EVENTS			= (1<<4),
-
-		/**
-		\brief Enable contact modification for simulation pairs involving this shape.
-
-		This flag applies to both discrete and CCD contacts. Setting it preserves collision eligibility and sleep state.
-		*/
-		eMODIFY_CONTACTS					= (1<<5)
+		eVISUALIZATION					= (1<<3)
 	};
 };
 

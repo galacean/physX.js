@@ -9,16 +9,8 @@
 using namespace physx;
 using namespace emscripten;
 
-// Cooking result storage (single-threaded WASM, no synchronization needed)
-static PxU32 g_lastConvexCookingResult = 0;
-static PxU32 g_lastTriMeshCookingResult = 0;
-
-PxU32 getLastConvexCookingResult() { return g_lastConvexCookingResult; }
-PxU32 getLastTriMeshCookingResult() { return g_lastTriMeshCookingResult; }
-
 PxConvexMesh *createConvexMeshFromBuffer(int vertices, PxU32 vertCount, PxCooking &cooking, PxPhysics &physics) {
     if (!vertices || vertCount < 4) {
-        g_lastConvexCookingResult = (PxU32)PxConvexMeshCookingResult::eFAILURE;
         return nullptr;
     }
 
@@ -28,11 +20,7 @@ PxConvexMesh *createConvexMeshFromBuffer(int vertices, PxU32 vertCount, PxCookin
     convexDesc.points.data = (PxVec3 *)vertices;
     convexDesc.flags = PxConvexFlag::eCOMPUTE_CONVEX;
 
-    PxConvexMeshCookingResult::Enum result = PxConvexMeshCookingResult::eFAILURE;
-    PxConvexMesh *convexMesh = cooking.createConvexMesh(convexDesc, physics.getPhysicsInsertionCallback(), &result);
-    g_lastConvexCookingResult = (PxU32)result;
-
-    return convexMesh;
+    return cooking.createConvexMesh(convexDesc, physics.getPhysicsInsertionCallback());
 }
 
 PxTriangleMesh *createTriMesh(int vertices,
@@ -43,7 +31,6 @@ PxTriangleMesh *createTriMesh(int vertices,
                               PxCooking &cooking,
                               PxPhysics &physics) {
     if (!vertices || vertCount < 3 || !indices || triangleCount == 0) {
-        g_lastTriMeshCookingResult = (PxU32)PxTriangleMeshCookingResult::eFAILURE;
         return nullptr;
     }
 
@@ -62,32 +49,7 @@ PxTriangleMesh *createTriMesh(int vertices,
         meshDesc.triangles.data = (PxU32 *)indices;
     }
 
-    PxTriangleMeshCookingResult::Enum result = PxTriangleMeshCookingResult::eFAILURE;
-    PxTriangleMesh *triangleMesh = cooking.createTriangleMesh(meshDesc, physics.getPhysicsInsertionCallback(), &result);
-    g_lastTriMeshCookingResult = (PxU32)result;
-    return triangleMesh;
-}
-
-PxHeightField *createHeightField(int samples,
-                                  PxU32 nbRows,
-                                  PxU32 nbColumns,
-                                  PxHeightFieldFlags flags,
-                                  PxCooking &cooking,
-                                  PxPhysics &physics) {
-    if (!samples || nbRows < 2 || nbColumns < 2) {
-        return nullptr;
-    }
-
-    PxHeightFieldDesc hfDesc;
-    hfDesc.nbRows = nbRows;
-    hfDesc.nbColumns = nbColumns;
-    hfDesc.format = PxHeightFieldFormat::eS16_TM;
-    hfDesc.samples.data = (PxHeightFieldSample *)samples;
-    hfDesc.samples.stride = sizeof(PxHeightFieldSample);
-    hfDesc.flags = flags;
-
-    PxHeightField *heightField = cooking.createHeightField(hfDesc, physics.getPhysicsInsertionCallback());
-    return heightField;
+    return cooking.createTriangleMesh(meshDesc, physics.getPhysicsInsertionCallback());
 }
 
 // Helper function to create TriangleMeshGeometry with scale
@@ -112,66 +74,30 @@ PxConvexMeshGeometry *createConvexMeshGeometry(PxConvexMesh *mesh,
     return new PxConvexMeshGeometry(mesh, scale, PxConvexMeshGeometryFlags(flags));
 }
 
-// Helper functions for PxCookingParams properties (PxFlags needs wrapper)
-PxU32 getCookingMeshPreprocessParams(PxCookingParams &params) {
-    return (PxU32)params.meshPreprocessParams;
-}
-void setCookingMeshPreprocessParams(PxCookingParams &params, PxU32 flags) {
-    params.meshPreprocessParams = PxMeshPreprocessingFlags(flags);
-}
-
-// Midphase type helper: 0 = eBVH33, 1 = eBVH34
-void setCookingMidphaseType(PxCookingParams &params, PxU32 type) {
-    if (type < PxMeshMidPhase::eLAST) {
-        params.midphaseDesc.setToDefault(static_cast<PxMeshMidPhase::Enum>(type));
-    }
-}
-
 EMSCRIPTEN_BINDINGS(physx_cooking) {
+#if PX_SUPPORT_PVD
     function("PxCreateCooking", &PxCreateCooking, allow_raw_pointers());
+    class_<PxCookingParams>("PxCookingParams").constructor<PxTolerancesScale>();
+#endif
     function("createTriMeshGeometry", &createTriMeshGeometry, allow_raw_pointers());
     function("createConvexMeshGeometry", &createConvexMeshGeometry, allow_raw_pointers());
     class_<PxTriangleMesh>("PxTriangleMesh")
-            .function("release", &PxTriangleMesh::release)
-            .function("getNbVertices", &PxTriangleMesh::getNbVertices)
-            .function("getNbTriangles", &PxTriangleMesh::getNbTriangles);
+            .function("release", &PxTriangleMesh::release);
     class_<PxTriangleMeshGeometry, base<PxGeometry>>("PxTriangleMeshGeometry");
-    class_<PxMeshGeometryFlags>("PxMeshGeometryFlags").constructor<int>();
-    enum_<PxMeshGeometryFlag::Enum>("PxMeshGeometryFlag")
-            .value("eDOUBLE_SIDED", PxMeshGeometryFlag::Enum::eDOUBLE_SIDED);
 
     class_<PxConvexMesh>("PxConvexMesh")
-            .function("release", &PxConvexMesh::release)
-            .function("getNbVertices", &PxConvexMesh::getNbVertices)
-            .function("getNbPolygons", &PxConvexMesh::getNbPolygons);
+            .function("release", &PxConvexMesh::release);
     class_<PxConvexMeshGeometry, base<PxGeometry>>("PxConvexMeshGeometry");
     enum_<PxConvexMeshGeometryFlag::Enum>("PxConvexMeshGeometryFlag")
             .value("eTIGHT_BOUNDS", PxConvexMeshGeometryFlag::Enum::eTIGHT_BOUNDS);
 
-    // HeightField 相关
-    enum_<PxHeightFieldFormat::Enum>("PxHeightFieldFormat")
-            .value("eS16_TM", PxHeightFieldFormat::Enum::eS16_TM);
-
-    enum_<PxHeightFieldFlag::Enum>("PxHeightFieldFlag")
-            .value("eNO_BOUNDARY_EDGES", PxHeightFieldFlag::Enum::eNO_BOUNDARY_EDGES);
-
-    class_<PxHeightFieldFlags>("PxHeightFieldFlags").constructor<int>();
-
-    class_<PxHeightField>("PxHeightField")
-            .function("release", &PxHeightField::release)
-            .function("getNbRows", &PxHeightField::getNbRows)
-            .function("getNbColumns", &PxHeightField::getNbColumns)
-            .function("getHeight", &PxHeightField::getHeight);
-
-    class_<PxHeightFieldGeometry, base<PxGeometry>>("PxHeightFieldGeometry")
-            .constructor<PxHeightField *, PxMeshGeometryFlags, PxReal, PxReal, PxReal>();
-
     class_<PxCooking>("PxCooking")
+#if PX_SUPPORT_PVD
             .function("release", &PxCooking::release)
-            .function("setParams", &PxCooking::setParams)
+#endif
             .function("setMeshPreprocessFlags", optional_override([](PxCooking &cooking, PxU32 flags) {
                 PxCookingParams params = cooking.getParams();
-                setCookingMeshPreprocessParams(params, flags);
+                params.meshPreprocessParams = PxMeshPreprocessingFlags(flags);
                 cooking.setParams(params);
             }))
             .function("createConvexMesh",
@@ -184,29 +110,7 @@ EMSCRIPTEN_BINDINGS(physx_cooking) {
                                            PxU32 triangleCount, bool isU16, PxPhysics &physics) {
                           return createTriMesh(vertices, vertCount, indices, triangleCount, isU16, cooking, physics);
                       }),
-                      allow_raw_pointers())
-            // flags: 传数值位掩码，如 0 或 PxHeightFieldFlag::eNO_BOUNDARY_EDGES
-            .function("createHeightField",
-                      optional_override([](PxCooking &cooking, int samples, PxU32 nbRows,
-                                           PxU32 nbColumns, int flags, PxPhysics &physics) {
-                          return createHeightField(samples, nbRows, nbColumns, PxHeightFieldFlags(flags), cooking, physics);
-                      }),
                       allow_raw_pointers());
-    class_<PxCookingParams>("PxCookingParams")
-            .constructor<PxTolerancesScale>()
-            .property("meshWeldTolerance", &PxCookingParams::meshWeldTolerance)
-            .property("areaTestEpsilon", &PxCookingParams::areaTestEpsilon)
-            .property("planeTolerance", &PxCookingParams::planeTolerance)
-            .property("buildTriangleAdjacencies", &PxCookingParams::buildTriangleAdjacencies);
-
-    // meshPreprocessParams needs function access (PxFlags type)
-    function("getCookingMeshPreprocessParams", &getCookingMeshPreprocessParams, allow_raw_pointers());
-    function("setCookingMeshPreprocessParams", &setCookingMeshPreprocessParams, allow_raw_pointers());
-    // Cooking result getters
-    function("getLastConvexCookingResult", &getLastConvexCookingResult);
-    function("getLastTriMeshCookingResult", &getLastTriMeshCookingResult);
-    // Midphase type setter (0 = BVH33, 1 = BVH34)
-    function("setCookingMidphaseType", &setCookingMidphaseType, allow_raw_pointers());
 }
 
 namespace emscripten {
@@ -223,8 +127,5 @@ template <>
 void raw_destructor<PxTriangleMesh>(PxTriangleMesh *) { /* do nothing */
 }
 
-template <>
-void raw_destructor<PxHeightField>(PxHeightField *) { /* do nothing */
-}
 }  // namespace internal
 }  // namespace emscripten

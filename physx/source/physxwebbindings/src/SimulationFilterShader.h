@@ -46,15 +46,11 @@ PxFilterFlags simulationFilterShader(PxFilterObjectAttributes attributes0, PxFil
                                      PxFilterObjectAttributes attributes1, PxFilterData filterData1,
                                      PxPairFlags& pairFlags, const void* constantBlock, PxU32 constantBlockSize);
 
-PxU16 getGroup(const PxActor& actor);
 void setGroup(PxActor& actor, PxU32 collisionGroup);
 bool setShapeGroup(PxShape& shape, PxU32 collisionGroup);
-void setShapeLayerOverrides(PxShape& shape, PxU32 includeLayers, PxU32 excludeLayers);
 bool getGroupCollisionFlag(const PxScene& scene, PxU32 group1, PxU32 group2);
 void setGroupCollisionFlag(PxScene& scene, PxU32 group1, PxU32 group2, bool enable);
 bool shouldCollide(const PxScene& scene, const PxFilterData& first, const PxFilterData& second);
-void setPairIgnored(PxScene& scene, PxU32 first, PxU32 second, bool ignored);
-void removeIgnoredPairs(PxScene& scene, PxU32 shapeId);
 
 void invalidateShapeSweepCache(const PxShape& shape);
 

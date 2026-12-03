@@ -36,6 +36,10 @@ defaults. Each module supports one live Foundation. The factory returns `null` i
 The runtime owns the objects returned by `getPhysics()` and `getCooking()`. Release your scenes, actors and other
 resources first, then call `runtime.delete()` to release the runtime and its dependencies.
 
+Use the Release loaders and WASM paired with the Engine package version. The native cast buffer stores eight Float64
+values per hit in order: collider ID, distance, hit position XYZ and hit normal XYZ. The native scene builder takes
+`getDefaultSceneDesc(scale, events)` and uses a zero-worker dispatcher per scene.
+
 ## Development
 
 PhysX source and its build system live under `physx/`, with shared foundation code under `pxshared/`. The Embind entry
@@ -121,7 +125,8 @@ PhysXWebBindings.cmake to generate the equivalent single JS instead. As mentione
 
 [NVIDIA PhysX Visual Debugger(PVD)](https://gameworksdocs.nvidia.com/PhysX/4.1/documentation/physxguide/Manual/VisualDebugger.html)
 can be used to debug the physical scene. For minimizing the size of WASM binary, release target don't provide pvd
-related APIs. So if you want to link PhysX to PVD, **use debug, profile or checked instead**. The last but not least,
+related APIs. The manual initialization and split simulation bindings in the examples below are also reserved for
+PVD-enabled builds. To connect to PVD, **use Debug, Profile or Checked**. The last but not least,
 PVD can only be installed on Windows.
 
 There are three steps to use PVD:

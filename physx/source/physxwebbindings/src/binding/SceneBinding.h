@@ -3,46 +3,15 @@
 
 #include <emscripten.h>
 #include <emscripten/bind.h>
-#include <cstddef>
 #include <vector>
 
 #include "../BindingHelper.h"
 #include "../SimulationFilterShader.h"
-#include "ContactModificationBinding.h"
 #include "PxPhysicsAPI.h"
 #include "QueryBinding.h"
 
 using namespace physx;
 using namespace emscripten;
-
-inline bool setDebugVisualization(PxScene &scene, double flags, PxReal scale) {
-    using Parameter = PxVisualizationParameter;
-    constexpr Parameter::Enum categories[] = {
-        Parameter::eCOLLISION_SHAPES, Parameter::eCOLLISION_AABBS, Parameter::eCONTACT_POINT,
-        Parameter::eCONTACT_NORMAL, Parameter::eJOINT_LOCAL_FRAMES, Parameter::eJOINT_LIMITS
-    };
-    constexpr PxU32 count = sizeof(categories) / sizeof(categories[0]);
-    PxU32 mask;
-    if (!tryParseIntRange(flags, 0, (1u << count) - 1, mask) || !PxIsFinite(scale) ||
-        scale < 0.0f || !PxIsSceneSimulationIdle(scene)) {
-        return false;
-    }
-    for (PxU32 i = 0; i < count; ++i) {
-        scene.setVisualizationParameter(categories[i], (mask & (1u << i)) ? 1.0f : 0.0f);
-    }
-    return scene.setVisualizationParameter(Parameter::eSCALE, mask ? scale : 0.0f);
-}
-
-inline val getDebugLines(PxScene &scene) {
-    // Each endpoint is stored as three Float32 coordinates followed by an ARGB word.
-    static_assert(sizeof(PxDebugLine) == 32 && offsetof(PxDebugLine, color0) == 12 &&
-                  offsetof(PxDebugLine, pos1) == 16 && offsetof(PxDebugLine, color1) == 28);
-    if (!PxIsSceneSimulationIdle(scene)) return val::null();
-    const auto &buffer = scene.getRenderBuffer();
-    const size_t bytes = buffer.getNbLines() * sizeof(PxDebugLine);
-    if (!bytes) return val::null();
-    return val(typed_memory_view(bytes, reinterpret_cast<const PxU8 *>(buffer.getLines())));
-}
 
 class PxSceneEvents final : public PxSimulationEventCallback {
 public:
@@ -77,13 +46,8 @@ public:
         }
     }
 
-    void onWake(PxActor **actors, PxU32 count) override {
-        recordBodyEvents(actors, count, BodyWake);
-    }
-
-    void onSleep(PxActor **actors, PxU32 count) override {
-        recordBodyEvents(actors, count, BodySleep);
-    }
+    void onWake(PxActor **, PxU32) override {}
+    void onSleep(PxActor **, PxU32) override {}
 
     void onContact(const PxContactPairHeader &header, const PxContactPair *pairs, PxU32 nbPairs) override {
         if (header.flags.isSet(PxContactPairHeaderFlag::eREMOVED_ACTOR_0) ||
@@ -146,18 +110,11 @@ public:
 private:
     // Keep the event tags in sync with SceneEventType in PhysXPhysicsScene.
     enum Kind : PxU32 {
-        ContactBegin, ContactPersist, ContactEnd, TriggerBegin, TriggerEnd, BodySleep, BodyWake, JointBreak
+        ContactBegin, ContactPersist, ContactEnd, TriggerBegin, TriggerEnd, JointBreak = 7
     };
 
     void record(Kind kind, PxU32 first, PxU32 second = 0, PxU32 count = 0, PxU32 offset = 0) {
         events.insert(events.end(), {kind, first, second, count, offset});
-    }
-
-    void recordBodyEvents(PxActor **actors, PxU32 count, Kind kind) {
-        for (PxU32 i = 0; i < count; ++i) {
-            const auto id = static_cast<PxU32>(reinterpret_cast<uintptr_t>(actors[i]->userData));
-            if (id) record(kind, id);
-        }
     }
 
     PxU32 header[3];
@@ -166,82 +123,37 @@ private:
     std::vector<PxContactPairPoint> contactPoints;
 };
 
-inline void releaseDefaultCpuDispatcher(PxCpuDispatcher *dispatcher) {
-    static_cast<PxDefaultCpuDispatcher *>(dispatcher)->release();
+inline void releaseScene(PxScene &scene) {
+    auto *dispatcher = static_cast<PxDefaultCpuDispatcher *>(scene.getCpuDispatcher());
+    scene.release();
+    dispatcher->release();
 }
 
-inline PxScene *createSceneWithOwnedDispatcher(PxPhysics &physics, const PxSceneDesc &desc) {
-    const PxTolerancesScale &physicsScale = physics.getTolerancesScale();
-    const PxTolerancesScale &descScale = desc.getTolerancesScale();
-    if (!desc.filterShader || descScale.length != physicsScale.length || descScale.speed != physicsScale.speed) {
-        return nullptr;
-    }
+inline void releasePhysics(PxPhysics &physics) {
+    PxScene *scene;
+    while (physics.getScenes(&scene, 1)) releaseScene(*scene);
+    physics.release();
+}
 
-    PxSceneDesc descCopy = desc;
-    PxDefaultCpuDispatcher *ownedDispatcher = nullptr;
-    if (!descCopy.cpuDispatcher) {
-        const PxU32 numThreads = static_cast<PxU32>(reinterpret_cast<uintptr_t>(descCopy.userData));
-        descCopy.userData = nullptr;
-        ownedDispatcher = PxDefaultCpuDispatcherCreate(numThreads);
-        descCopy.cpuDispatcher = ownedDispatcher;
-    }
-
-    PxScene *scene = descCopy.isValid() ? physics.createScene(descCopy) : nullptr;
-    if (!scene) {
-        if (ownedDispatcher) {
-            ownedDispatcher->release();
-        }
-        return nullptr;
-    }
-    if (ownedDispatcher) {
-        PxSetSceneOwnedCpuDispatcher(*scene, ownedDispatcher, &releaseDefaultCpuDispatcher);
-    }
+inline PxScene *createScene(PxPhysics &physics, const PxSceneDesc &desc) {
+    PxSceneDesc settings = desc;
+    auto *dispatcher = PxDefaultCpuDispatcherCreate(0);
+    if (!dispatcher) return nullptr;
+    settings.cpuDispatcher = dispatcher;
+    PxScene *scene = settings.isValid() ? physics.createScene(settings) : nullptr;
+    if (!scene) dispatcher->release();
     return scene;
 }
 
-PxSceneDesc *getDefaultSceneDesc(PxTolerancesScale &scale, int numThreads, PxSceneEvents *events) {
+PxSceneDesc *getDefaultSceneDesc(const PxTolerancesScale &scale, PxSceneEvents *events) {
     auto *sceneDesc = new PxSceneDesc(scale);
     sceneDesc->gravity = PxVec3(0.0f, -9.81f, 0.0f);
-    // Defer dispatcher allocation to createSceneWithOwnedDispatcher so each scene owns its own dispatcher even when
-    // a single PxSceneDesc is reused across multiple createScene calls or discarded unused.
-    sceneDesc->cpuDispatcher = nullptr;
-    sceneDesc->userData = reinterpret_cast<void *>(static_cast<uintptr_t>(numThreads > 0 ? numThreads : 0));
     sceneDesc->filterShader = physx::simulationFilterShader;
     sceneDesc->simulationEventCallback = events;
     sceneDesc->flags |= PxSceneFlag::eENABLE_CCD;
     return sceneDesc;
 }
 
-inline bool getGroupCollisionFlagBinding(const PxScene &scene, double group1, double group2) {
-    PxU32 g1 = 0;
-    PxU32 g2 = 0;
-    if (!tryParseCollisionGroup(group1, g1) || !tryParseCollisionGroup(group2, g2)) {
-        return false;
-    }
-    return physx::getGroupCollisionFlag(scene, g1, g2);
-}
-
-inline void setGroupCollisionFlagBinding(PxScene &scene, double group1, double group2, bool enable) {
-    PxU32 g1 = 0;
-    PxU32 g2 = 0;
-    if (tryParseCollisionGroup(group1, g1) && tryParseCollisionGroup(group2, g2)) {
-        physx::setGroupCollisionFlag(scene, g1, g2, enable);
-    }
-}
-
-inline PxU16 getGroupBinding(const PxActor *actor) {
-    return actor ? physx::getGroup(*actor) : 0;
-}
-
-inline void setGroupBinding(PxActor *actor, double collisionGroup) {
-    PxU32 group = 0;
-    if (!actor || !tryParseCollisionGroup(collisionGroup, group)) {
-        return;
-    }
-    physx::setGroup(*actor, group);
-}
-
-// Slots follow the Engine's parent-first Rigidbody writeback order.
 class SceneBodyPoses {
 public:
     void setActor(PxU32 index, PxRigidDynamic *actor) {
@@ -288,48 +200,18 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
     function("getDefaultSceneDesc", &getDefaultSceneDesc, allow_raw_pointers()); // ✅
     // function("PxDefaultSimulationFilterShader", &PxDefaultSimulationFilterShader, allow_raw_pointers());
 
-    function("getGroup", &getGroupBinding, allow_raw_pointers());
-    function("setGroup", &setGroupBinding, allow_raw_pointers());
+    function("setGroup", &physx::setGroup, allow_raw_pointers());
 
     class_<PxSceneEvents>("PxSceneEvents")
             .constructor<>()
             .function("step", &PxSceneEvents::step)
             .function("releaseMemory", &PxSceneEvents::releaseMemory);
 
-    class_<PxContactModificationCallback>("PxContactModificationCallback")
-            .constructor<val>()
-            .property("pairCount", &PxContactModificationCallback::getPairCount)
-            .property("isCCD", &PxContactModificationCallback::isCCD)
-            .function("getColliderId", &PxContactModificationCallback::getColliderId)
-            .function("getContactCount", &PxContactModificationCallback::getContactCount)
-            .function("getPoint", &PxContactModificationCallback::getPoint)
-            .function("getNormal", &PxContactModificationCallback::getNormal)
-            .function("setPoint", &PxContactModificationCallback::setPoint)
-            .function("setNormal", &PxContactModificationCallback::setNormal)
-            .function("ignoreContact", &PxContactModificationCallback::ignoreContact)
-            .function("setMaxImpulse", &PxContactModificationCallback::setMaxImpulse)
-            .function("setRestitution", &PxContactModificationCallback::setRestitution)
-            .function("getSeparation", &PxContactModificationCallback::getSeparation)
-            .function("setSeparation", &PxContactModificationCallback::setSeparation)
-            .function("setTargetVelocity", &PxContactModificationCallback::setTargetVelocity)
-            .function("setStaticFriction", optional_override([](const PxContactModificationCallback &batch,
-                        double pair, double contact, PxReal value) {
-                          batch.setFriction(pair, contact, value, &PxContactSet::setStaticFriction);
-                      }))
-            .function("setDynamicFriction", optional_override([](const PxContactModificationCallback &batch,
-                        double pair, double contact, PxReal value) {
-                          batch.setFriction(pair, contact, value, &PxContactSet::setDynamicFriction);
-                      }))
-            .function("setInverseMassScale", &PxContactModificationCallback::setInverseMassScale)
-            .function("setInverseInertiaScale", &PxContactModificationCallback::setInverseInertiaScale);
-
     class_<PxSceneDesc>("PxSceneDesc")
+#if PX_SUPPORT_PVD
             .constructor<PxTolerancesScale>()
+#endif
             .property("gravity", &PxSceneDesc::gravity)
-            .property("bounceThresholdVelocity", &PxSceneDesc::bounceThresholdVelocity)
-            .function("setSolverType", optional_override([](PxSceneDesc &desc, bool useTgs) {
-                          desc.solverType = useTgs ? PxSolverType::eTGS : PxSolverType::ePGS;
-                      }))
             .function("setKinematicPairs", optional_override([](PxSceneDesc &desc, bool kineKine, bool staticKine) {
                           desc.kineKineFilteringMode = kineKine ? PxPairFilteringMode::eKEEP : PxPairFilteringMode::eDEFAULT;
                           desc.staticKineFilteringMode = staticKine ? PxPairFilteringMode::eKEEP : PxPairFilteringMode::eDEFAULT;
@@ -354,19 +236,8 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
     /** PhysXPhysicsManager ✅ */
     class_<PxScene>("PxScene")
             .function("setContactEventEnabled", &PxSetSceneContactEventsEnabled)
-            .function("setContactModificationCallback", &PxContactModificationCallback::setSceneCallback,
-                      allow_raw_pointers())
-            .function("setDebugVisualization", &setDebugVisualization)
-            .function("getDebugLines", &getDebugLines)
-            .function("shiftOrigin", optional_override([](PxScene &scene, const PxVec3 &offset) {
-                          if (!offset.isFinite() || !PxIsSceneSimulationIdle(scene)) return false;
-                          scene.shiftOrigin(offset);
-                          return true;
-                      }))
-            .function("getGroupCollisionFlag", &getGroupCollisionFlagBinding)
-            .function("setGroupCollisionFlag", &setGroupCollisionFlagBinding)
-            .function("setPairIgnored", &physx::setPairIgnored)
-            .function("removeIgnoredPairs", &physx::removeIgnoredPairs)
+            .function("getGroupCollisionFlag", &physx::getGroupCollisionFlag)
+            .function("setGroupCollisionFlag", &physx::setGroupCollisionFlag)
             .function("setGravity", &PxScene::setGravity)  // ✅
             // .function("getGravity", &PxScene::getGravity)
             .function("addActor", &PxScene::addActor, allow_raw_pointers())        // ✅
@@ -378,6 +249,7 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
             //           optional_override([](PxScene &scene, PxReal elapsedTime) { scene.collide(elapsedTime); }))
             // .function("fetchCollision", &PxScene::fetchCollision)
             // .function("advance", optional_override([](PxScene &scene) { scene.advance(); }))
+#if PX_SUPPORT_PVD
             .function("fetchResults", optional_override([](PxScene &scene, bool block) {
                           // fetchResults uses an out pointer
                           // which embind can't represent
@@ -390,10 +262,11 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
                               scene.simulate(elapsedTime, nullptr, nullptr, 0, controlSimulation);
                           }
                       }))  // ✅
+#endif
             .function("createControllerManager",
                       optional_override([](PxScene &scene) { return PxCreateControllerManager(scene); }),
                       allow_raw_pointers())  // ✅
-            .function("release", &PxScene::release); // ✅
+            .function("release", &releaseScene); // ✅
     class_<PxSceneQueries>("PxSceneQueries")
             .constructor(optional_override([](PxScene *scene) { return new PxSceneQueries(scene); }), allow_raw_pointers())
             .function("raycast", &PxSceneQueries::raycast)
@@ -403,12 +276,7 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
             .function("capsuleCast", &PxSceneQueries::capsuleCast)
             .function("overlapBox", &PxSceneQueries::overlapBox)
             .function("overlapSphere", &PxSceneQueries::overlapSphere)
-            .function("overlapCapsule", &PxSceneQueries::overlapCapsule)
-            .function("raycastWithFilter", &PxSceneQueries::raycastWithFilter)
-            .function("raycastAllWithFilter", &PxSceneQueries::raycastAllWithFilter)
-            .function("sweep", &PxSceneQueries::sweep)
-            .function("overlap", &PxSceneQueries::overlap)
-            .function("checkOverlap", &PxSceneQueries::checkOverlap);
+            .function("overlapCapsule", &PxSceneQueries::overlapCapsule);
 }
 
 namespace emscripten {

@@ -37,7 +37,6 @@
 
 #include "CctController.h"
 #include "CctBoxController.h"
-#include "CctCapsuleController.h"
 #include "CctCharacterControllerManager.h"
 #include "PsUtilities.h"
 #include "PsFoundation.h"
@@ -65,7 +64,8 @@ Controller::Controller(const PxControllerDesc& desc, PxScene* s) :
 	mUserParams.mSlopeLimit				= desc.slopeLimit;
 	mUserParams.mContactOffset			= desc.contactOffset;
 	mUserParams.mStepOffset				= desc.stepOffset;
-	setSlopeWalls(desc.invisibleWallHeight, desc.maxJumpHeight);
+	mUserParams.mInvisibleWallHeight	= desc.invisibleWallHeight;
+	mUserParams.mMaxJumpHeight			= desc.maxJumpHeight;
 	mUserParams.mHandleSlope			= desc.slopeLimit!=0.0f;
 
 	mReportCallback						= desc.reportCallback;
@@ -149,9 +149,6 @@ void Controller::setUpDirectionInternal(const PxVec3& up)
 	mUserParams.mQuatFromUp		= q;
 	mUserParams.mUpDirection	= up;
 
-	if(mUserParams.mInvisibleWallHeight > 0.0f)
-		invalidateGeometryCache();
-
 	// Update kinematic actor
 	/*if(mKineActor)
 	{
@@ -162,55 +159,6 @@ void Controller::setUpDirectionInternal(const PxVec3& up)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void Controller::invalidateGeometryCache()
-{
-	// Rebuild wall triangles on the next sweep while retaining riding platform contact.
-	if(!mManager)
-		return;
-	const bool lockWrite = mManager->mLockingEnabled;
-	if(lockWrite)
-		mWriteLock.lock();
-	mCctModule.mCacheBounds.setEmpty();
-	if(lockWrite)
-		mWriteLock.unlock();
-}
-
-void Controller::setSlopeLimitInternal(PxF32 slopeLimit)
-{
-	if(slopeLimit >= 0.0f && mUserParams.mSlopeLimit != slopeLimit)
-	{
-		mUserParams.mSlopeLimit = slopeLimit;
-		mUserParams.mHandleSlope = slopeLimit > 0.0f;
-		if(mUserParams.mInvisibleWallHeight > 0.0f)
-			invalidateGeometryCache();
-	}
-}
-
-void Controller::setSlopeWalls(PxF32 wallHeight, PxF32 jumpHeight)
-{
-	const PxF32 effectiveJumpHeight = wallHeight > 0.0f ? jumpHeight : 0.0f;
-	if(mUserParams.mInvisibleWallHeight == wallHeight && mUserParams.mMaxJumpHeight == effectiveJumpHeight)
-		return;
-
-	mUserParams.mInvisibleWallHeight = wallHeight;
-	mUserParams.mMaxJumpHeight = effectiveJumpHeight;
-	invalidateGeometryCache();
-}
-
-namespace physx
-{
-void setControllerSlopeWalls(PxController& controller, PxF32 wallHeight, PxF32 jumpHeight)
-{
-	if(!PxIsFinite(wallHeight) || wallHeight < 0.0f || !PxIsFinite(jumpHeight) || jumpHeight < 0.0f)
-		return;
-
-	Controller& impl = controller.getType() == PxControllerShapeType::eBOX
-		? static_cast<Controller&>(static_cast<BoxController&>(controller))
-		: static_cast<Controller&>(static_cast<CapsuleController&>(controller));
-	impl.setSlopeWalls(wallHeight, jumpHeight);
-}
-}
 
 void Controller::releaseInternal()
 {

@@ -466,7 +466,7 @@ namespace Sc
 
 					void						notifyInteractionActivated(Interaction* interaction);
 					void						notifyInteractionDeactivated(Interaction* interaction);
-					void						markFilterPairDirty(PxU32 first, PxU32 second, bool shapeIds);
+					void						markFilterPairDirty(PxU32 first, PxU32 second);
 
 	// for pool management of interaction arrays, a major cause of dynamic allocation
 					void**						allocatePointerBlock(PxU32 size);
@@ -588,14 +588,6 @@ namespace Sc
 		PX_FORCE_INLINE SqBoundsManager&			getSqBoundsManager()					const	{ return *mSqBoundsManager; }
 
 		PX_FORCE_INLINE	PxReal						getVisualizationScale()					const	{ return mVisualizationScale;			}  // This is actually redundant but makes checks whether debug visualization is enabled faster
-		PX_FORCE_INLINE bool						hasContactVisualization()				const
-		{
-			return mVisualizationScale != 0.0f &&
-				(getVisualizationParameter(PxVisualizationParameter::eCONTACT_POINT) ||
-				 getVisualizationParameter(PxVisualizationParameter::eCONTACT_NORMAL) ||
-				 getVisualizationParameter(PxVisualizationParameter::eCONTACT_ERROR) ||
-				 getVisualizationParameter(PxVisualizationParameter::eCONTACT_FORCE));
-		}
 
 		PX_FORCE_INLINE BodyCore* const*			getSleepBodiesArray(PxU32& count)				{ count = mSleepBodies.size(); return mSleepBodies.getEntries(); }
 
@@ -866,6 +858,8 @@ namespace Sc
 					PxU32						mDominanceBitMatrix[PX_MAX_DOMINANCE_GROUP];
 
 					PxReal						mVisualizationScale;  // Redundant but makes checks whether debug visualization is enabled faster
+
+					bool						mVisualizationParameterChanged;
 
 					// statics:
 					PxU32						mNbRigidStatics;

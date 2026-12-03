@@ -304,9 +304,6 @@ void Sc::ConstraintSim::postFlagChange(PxConstraintFlags oldFlags, PxConstraintF
 {
 	mLowLevelConstraint.flags = newFlags;
 
-	if(!isBroken() && oldFlags.isSet(PxConstraintFlag::eCOLLISION_ENABLED) != newFlags.isSet(PxConstraintFlag::eCOLLISION_ENABLED))
-		refilterConstraintPair(*mInteraction);
-
 	// PT: don't convert to bool if not needed
 	const PxU32 hadProjection   = (oldFlags & PxConstraintFlag::ePROJECTION);
 	const PxU32 needsProjection = (newFlags & PxConstraintFlag::ePROJECTION);
@@ -488,8 +485,7 @@ PX_INLINE Sc::BodySim* Sc::ConstraintSim::getConstraintGroupBody()
 
 void Sc::ConstraintSim::visualize(PxRenderBuffer& output)
 {
-	const PxConstraintVisualize visualize = mCore.getVisualize();
-	if(!visualize || !(mCore.getFlags() & PxConstraintFlag::eVISUALIZATION))
+	if(!(getCore().getFlags() & PxConstraintFlag::eVISUALIZATION))
 		return;
 
 	PxsRigidBody* b0 = mLowLevelConstraint.body0;
@@ -511,7 +507,7 @@ void Sc::ConstraintSim::visualize(PxRenderBuffer& output)
 	if(limitScale!=0.0f)
 		flags |= PxConstraintVisualizationFlag::eLIMITS;
 
-	visualize(viz, mLowLevelConstraint.constantBlock, t0, t1, flags);
+	mCore.getVisualize()(viz, mLowLevelConstraint.constantBlock, t0, t1, flags);
 }
 
 void Sc::ConstraintSim::setConstantsLL(void* addr)

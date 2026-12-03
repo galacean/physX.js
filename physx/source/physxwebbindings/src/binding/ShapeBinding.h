@@ -42,14 +42,6 @@ static uintptr_t shapePointDistance(const PxShape &shape, PxReal x, PxReal y, Px
     return reinterpret_cast<uintptr_t>(result);
 }
 
-static void setShapeFlags(PxShape &shape, PxShapeFlags previous, PxShapeFlags flags) {
-    shape.setFlags(flags);
-    const PxShapeFlags changed = previous ^ shape.getFlags();
-    if (changed & (PxShapeFlag::eSIMULATION_SHAPE | PxShapeFlag::eTRIGGER_SHAPE)) {
-        physx::invalidateShapeSweepCache(shape);
-    }
-}
-
 EMSCRIPTEN_BINDINGS(physx_shape) {
     // enum_<PxCombineMode::Enum>("PxCombineMode")
     //         .value("eAVERAGE", PxCombineMode::Enum::eAVERAGE)
@@ -71,59 +63,15 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
     class_<PxShape>("PxShape") // ✅
             .function("release", &PxShape::release) // ✅
             .function("pointDistance", &shapePointDistance)
-            .function("getWorldBounds", optional_override([](const PxShape &shape, const val &min, const val &max) {
-                          const PxBounds3 bounds = PxGeometryQuery::getWorldBounds(shape.getGeometry().any(), shapeWorldPose(shape), 1.0f);
-                          min.call<void>("set", bounds.minimum.x, bounds.minimum.y, bounds.minimum.z);
-                          max.call<void>("set", bounds.maximum.x, bounds.maximum.y, bounds.maximum.z);
-                      }))
-            .function("computePenetration", optional_override([](const PxShape &shape, const PxShape &other, const val &out) {
-                          const PxGeometryHolder first = shape.getGeometry();
-                          const PxGeometryHolder second = other.getGeometry();
-                          PxVec3 direction;
-                          PxReal depth;
-                          if ((!isVolumeGeometry(first.getType()) && !isVolumeGeometry(second.getType())) ||
-                              !PxGeometryQuery::computePenetration(direction, depth, first.any(), shapeWorldPose(shape),
-                                                                    second.any(), shapeWorldPose(other)) ||
-                              depth <= 0.0f) {
-                              return 0.0f;
-                          }
-                          out.call<void>("set", direction.x, direction.y, direction.z);
-                          return depth;
-                      }))
-            .function("setContactOffsets", optional_override([](PxShape &shape, PxReal contactOffset, PxReal restOffset) {
-                          if (!PxIsFinite(contactOffset) || !PxIsFinite(restOffset) || contactOffset <= 0.0f ||
-                              restOffset >= contactOffset) {
-                              return false;
-                          }
-                          const PxReal oldContactOffset = shape.getContactOffset();
-                          // Each setter checks the other offset, including while updating the pair.
-                          if (restOffset >= oldContactOffset) {
-                              shape.setContactOffset(contactOffset);
-                              shape.setRestOffset(restOffset);
-                          } else {
-                              if (restOffset != shape.getRestOffset()) shape.setRestOffset(restOffset);
-                              if (contactOffset != oldContactOffset) shape.setContactOffset(contactOffset);
-                          }
-                          return true;
-                      }))
-            // .function("getFlags", &PxShape::getFlags) 
-            // .function("setFlag", &PxShape::setFlag)
-            .function("setFlags", optional_override([](PxShape &shape, PxShapeFlags flags) {
-                          setShapeFlags(shape, shape.getFlags(), flags);
-                      })) // ✅
+            .function("setContactOffset", &PxShape::setContactOffset)
             .function("setIsTrigger", optional_override([](PxShape &shape, bool value) {
                           const PxShapeFlags previous = shape.getFlags();
                           PxShapeFlags flags = previous & ~(PxShapeFlag::eSIMULATION_SHAPE | PxShapeFlag::eTRIGGER_SHAPE);
                           flags |= value ? PxShapeFlag::eTRIGGER_SHAPE : PxShapeFlag::eSIMULATION_SHAPE;
-                          setShapeFlags(shape, previous, flags);
-                      }))
-            .function("setContactEventsEnabled", &setShapeContactEventsEnabled)
-            .function("setContactModificationEnabled", &setShapeContactModificationEnabled)
-            .function("setSceneQueryEnabled", optional_override([](PxShape &shape, bool enabled) {
-                          setSceneQueryEnabled(shape, enabled);
-                      }))
-            .function("isSceneQueryEnabled", optional_override([](const PxShape &shape) {
-                          return isSceneQueryEnabled(shape);
+                          if (flags != previous) {
+                              shape.setFlags(flags);
+                              physx::invalidateShapeSweepCache(shape);
+                          }
                       }))
             .function("setLocalPose", optional_override([](PxShape &shape, PxReal x, PxReal y, PxReal z,
                       double qx, double qy, double qz, double qw) {
@@ -135,11 +83,7 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
             // .function("getSphereGeometry", &PxShape::getSphereGeometry, allow_raw_pointers())
             // .function("getPlaneGeometry", &PxShape::getPlaneGeometry, allow_raw_pointers())
             // .function("getCapsuleGeometry", &PxShape::getCapsuleGeometry, allow_raw_pointers())
-            .function("setGroup", optional_override([](PxShape &shape, double group) {
-                          PxU32 parsedGroup = 0;
-                          return tryParseCollisionGroup(group, parsedGroup) && physx::setShapeGroup(shape, parsedGroup);
-                      })) // ✅
-            .function("setLayerOverrides", &physx::setShapeLayerOverrides)
+            .function("setGroup", &physx::setShapeGroup)
             .function("setMaterial", optional_override([](PxShape &shape, PxMaterial &material) {
                           PxMaterial *materialPtr = &material;
                           return shape.setMaterials(&materialPtr, 1);
@@ -155,18 +99,7 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
             //           }))
             .function("setUUID", optional_override([](PxShape &shape, uint32_t uuid) {
                           setUUID(shape, uuid);
-                      })) // ✅
-            .function("getUUID", optional_override([](PxShape &shape) {
-                          return getUUID(&shape);
-                      }));// ✅
-
-    class_<PxShapeFlags>("PxShapeFlags").constructor<int>();  // ✅
-    // .function("isSet", &PxShapeFlags::isSet);
-    // enum_<PxShapeFlag::Enum>("PxShapeFlag")
-    //         .value("eSIMULATION_SHAPE", PxShapeFlag::Enum::eSIMULATION_SHAPE)
-    //         .value("eSCENE_QUERY_SHAPE", PxShapeFlag::Enum::eSCENE_QUERY_SHAPE)
-    //         .value("eTRIGGER_SHAPE", PxShapeFlag::Enum::eTRIGGER_SHAPE)
-    //         .value("eVISUALIZATION", PxShapeFlag::Enum::eVISUALIZATION);
+                      }));
 
     /** PhysXColliderShape ✅ */
     class_<PxGeometry>("PxGeometry");

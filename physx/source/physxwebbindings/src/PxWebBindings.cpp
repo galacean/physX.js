@@ -21,18 +21,11 @@ template <auto Create>
 static auto createJoint(PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &position0, const PxQuat &rotation0,
                         PxRigidActor *actor1, const PxVec3 &position1, const PxQuat &rotation1)
     -> decltype(Create(physics, actor0, PxTransform(position0, rotation0), actor1, PxTransform(position1, rotation1))) {
-    if (!areValidJointActors(actor0, actor1) || !position0.isFinite() || !rotation0.isSane() ||
+    if (!position0.isFinite() || !rotation0.isSane() ||
         !position1.isFinite() || !rotation1.isSane()) {
         return nullptr;
     }
     return Create(physics, actor0, PxTransform(position0, rotation0), actor1, PxTransform(position1, rotation1));
-}
-
-static PxPhysics *createPhysics(PxU32 version, PxFoundation &foundation, const PxTolerancesScale &scale,
-                                bool trackAllocations, PxPvd *pvd) {
-    PxPhysics *physics = PxCreateBasePhysics(version, foundation, scale, trackAllocations, pvd);
-    if (physics && physics->getNbScenes() == 0) PxRegisterHeightFields(*physics);
-    return physics;
 }
 
 class PhysicsRuntime {
@@ -43,7 +36,7 @@ public:
         if (!runtime->foundation) return nullptr;
 
         const PxTolerancesScale scale;
-        runtime->physics = createPhysics(PX_PHYSICS_VERSION, *runtime->foundation, scale, false, nullptr);
+        runtime->physics = PxCreateBasePhysics(PX_PHYSICS_VERSION, *runtime->foundation, scale, false, nullptr);
         if (!runtime->physics) return nullptr;
         PxInitExtensions(*runtime->physics, nullptr);
 
@@ -62,7 +55,7 @@ public:
         if (cooking) cooking->release();
         if (physics) {
             PxCloseExtensions();
-            physics->release();
+            releasePhysics(*physics);
         }
         if (foundation) foundation->release();
     }
@@ -80,46 +73,42 @@ private:
 
 //----------------------------------------------------------------------------------------------------------------------
 EMSCRIPTEN_BINDINGS(physx) {
+#if PX_SUPPORT_PVD
     constant("PX_PHYSICS_VERSION", PX_PHYSICS_VERSION);
 
-    class_<PxPvd>("PxPvd")
-#if PX_SUPPORT_PVD
-            .function("connect", &PxPvd::connect)
-#endif
-            ;
-
-    // Global functions
-    // These are generally system/scene level initialization
+    class_<PxPvd>("PxPvd").function("connect", &PxPvd::connect);
     function("PxCreateFoundation", &PxCreateFoundation, allow_raw_pointers());
     function("PxInitExtensions", &PxInitExtensions, allow_raw_pointers());
-    function("PxCloseExtensions", &PxCloseExtensions, allow_raw_pointers());
-    function("PxCreatePhysics", &createPhysics, allow_raw_pointers());
+    function("PxCloseExtensions", &PxCloseExtensions);
+    function("PxCreatePhysics", &PxCreateBasePhysics, allow_raw_pointers());
+
+    class_<PxAllocatorCallback>("PxAllocatorCallback");
+    class_<PxDefaultAllocator, base<PxAllocatorCallback>>("PxDefaultAllocator").constructor<>();
+    class_<PxErrorCallback>("PxErrorCallback");
+    class_<PxDefaultErrorCallback, base<PxErrorCallback>>("PxDefaultErrorCallback").constructor<>();
+    class_<PxFoundation>("PxFoundation").function("release", &PxFoundation::release);
+#endif
 
     function("createPhysicsRuntime", &PhysicsRuntime::create, return_value_policy::take_ownership());
     class_<PhysicsRuntime>("PhysicsRuntime")
             .function("getPhysics", &PhysicsRuntime::getPhysics, return_value_policy::reference())
             .function("getCooking", &PhysicsRuntime::getCooking, return_value_policy::reference());
 
-    class_<PxAllocatorCallback>("PxAllocatorCallback");
-    class_<PxDefaultAllocator, base<PxAllocatorCallback>>("PxDefaultAllocator").constructor<>();
     class_<PxTolerancesScale>("PxTolerancesScale")
+#if PX_SUPPORT_PVD
             .constructor<>()
             .property("speed", &PxTolerancesScale::speed)
-            .property("length", &PxTolerancesScale::length);
-
-    class_<PxFoundation>("PxFoundation").function("release", &PxFoundation::release);
+            .property("length", &PxTolerancesScale::length)
+#endif
+            ;
 
     /** PhysXPhysics ✅ */
     class_<PxPhysics>("PxPhysics")
-            .function("release", &PxPhysics::release)
+#if PX_SUPPORT_PVD
+            .function("release", &releasePhysics)
+#endif
             .function("getTolerancesScale", &PxPhysics::getTolerancesScale)
-            .function("createScene", optional_override([](PxPhysics &physics, const PxSceneDesc &desc) {
-                          return createSceneWithOwnedDispatcher(physics, desc);
-                      }), allow_raw_pointers())
-            .function("createShape",
-                      select_overload<PxShape *(const PxGeometry &, const PxMaterial &, bool, PxShapeFlags)>(
-                              &PxPhysics::createShape),
-                      allow_raw_pointers())
+            .function("createScene", &createScene, allow_raw_pointers())
             .function("createExclusiveShape", optional_override([](PxPhysics &physics, const PxGeometry &geometry,
                                                                   const PxMaterial &material) {
                 return physics.createShape(geometry, material, true,
@@ -138,11 +127,7 @@ EMSCRIPTEN_BINDINGS(physx) {
                       }), allow_raw_pointers())
             .function("createFixedJoint", &createJoint<PxFixedJointCreate>, allow_raw_pointers())
             .function("createRevoluteJoint", &createJoint<PxRevoluteJointCreate>, allow_raw_pointers())
-            .function("createDistanceJoint", &createJoint<PxDistanceJointCreate>, allow_raw_pointers())
-            .function("createD6Joint", &createJoint<PxD6JointCreate>, allow_raw_pointers());
-
-    class_<PxErrorCallback>("PxErrorCallback");
-    class_<PxDefaultErrorCallback, base<PxErrorCallback>>("PxDefaultErrorCallback").constructor<>();
+            .function("createDistanceJoint", &createJoint<PxDistanceJointCreate>, allow_raw_pointers());
 
     class_<PxBVHStructure>("PxBVHStructure");
 }

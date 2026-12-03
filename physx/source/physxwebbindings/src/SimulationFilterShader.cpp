@@ -32,14 +32,11 @@
 #include "../../common/src/CmPhysXCommon.h"
 #include "PsAllocator.h"
 #include "PsFoundation.h"
-#include "PsInlineArray.h"
 #include "PsIntrinsics.h"
 #include "PxPhysics.h"
 #include "PxRigidActor.h"
 #include "PxScene.h"
 #include "PxShape.h"
-#include <algorithm>
-#include <vector>
 
 using namespace physx;
 
@@ -51,67 +48,9 @@ const PxU64* collisionRules(const void* data, PxU32 size) {
     return size >= LAYER_WORDS * sizeof(PxU64) ? static_cast<const PxU64*>(data) : nullptr;
 }
 
-std::vector<PxU64> copyRules(const PxScene& scene) {
-    const auto* data = collisionRules(scene.getFilterShaderData(), scene.getFilterShaderDataSize());
-    return data ? std::vector<PxU64>(data, data + scene.getFilterShaderDataSize() / sizeof(PxU64))
-                : std::vector<PxU64>(LAYER_WORDS, ~PxU64(0));
-}
-
 bool layerCollisionEnabled(const PxU64* rules, PxU32 group1, PxU32 group2) {
     return group1 < GROUP_SIZE && group2 < GROUP_SIZE &&
            (!rules || (rules[group1 / 2] & (PxU64(1) << (group2 + 32 * (group1 % 2)))) != 0);
-}
-
-PxU64 pairKey(PxU32 first, PxU32 second) {
-    return (PxU64(std::min(first, second)) << 32) | std::max(first, second);
-}
-
-bool pairCollisionEnabled(const void* data, PxU32 size, const PxFilterData& first, const PxFilterData& second) {
-    const PxU32 group1 = first.word0, group2 = second.word0;
-    if (group1 >= GROUP_SIZE || group2 >= GROUP_SIZE) return false;
-    const PxU32 bit1 = 1u << group1, bit2 = 1u << group2;
-    if ((first.word3 & bit2) || (second.word3 & bit1)) return false;
-
-    const auto* rules = collisionRules(data, size);
-    if (!(first.word2 & bit2) && !(second.word2 & bit1) && !layerCollisionEnabled(rules, group1, group2)) {
-        return false;
-    }
-    if (rules && size > LAYER_WORDS * sizeof(PxU64)) {
-        const auto* pairs = rules + LAYER_WORDS;
-        const auto* end = rules + size / sizeof(PxU64);
-        return !std::binary_search(pairs, end, pairKey(first.word1, second.word1));
-    }
-    return true;
-}
-
-void writeRules(PxScene& scene, const std::vector<PxU64>& rules) {
-    scene.setFilterShaderData(rules.data(), static_cast<PxU32>(rules.size() * sizeof(PxU64)));
-    PxInvalidateSceneQueryStaticTimestamp(scene);
-}
-
-static bool getFilterData(const PxActor& actor, PxFilterData& fd) {
-    PxActorType::Enum aType = actor.getType();
-    switch (aType) {
-        case PxActorType::eRIGID_DYNAMIC:
-        case PxActorType::eRIGID_STATIC:
-        case PxActorType::eARTICULATION_LINK: {
-            const PxRigidActor& rActor = static_cast<const PxRigidActor&>(actor);
-
-            PxShape* shape = NULL;
-            if (rActor.getShapes(&shape, 1) == 0 || !shape) {
-                return false;
-            }
-
-            fd = shape->getSimulationFilterData();
-            return true;
-        }
-
-        case PxActorType::eACTOR_COUNT:
-        case PxActorType::eACTOR_FORCE_DWORD:
-            break;
-    }
-
-    return false;
 }
 
 }  // namespace
@@ -123,7 +62,7 @@ PxFilterFlags physx::simulationFilterShader(PxFilterObjectAttributes attributes0
                                             PxPairFlags& pairFlags,
                                             const void* constantBlock,
                                             PxU32 constantBlockSize) {
-    if (!pairCollisionEnabled(constantBlock, constantBlockSize, filterData0, filterData1)) {
+    if (!layerCollisionEnabled(collisionRules(constantBlock, constantBlockSize), filterData0.word0, filterData1.word0)) {
         return PxFilterFlag::eSUPPRESS;
     }
 
@@ -156,7 +95,9 @@ void physx::setGroupCollisionFlag(PxScene& scene, PxU32 group1, PxU32 group2, bo
     if (group1 >= GROUP_SIZE || group2 >= GROUP_SIZE || getGroupCollisionFlag(scene, group1, group2) == enable) {
         return;
     }
-    auto rules = copyRules(scene);
+    PxU64 rules[LAYER_WORDS];
+    const auto *current = collisionRules(scene.getFilterShaderData(), scene.getFilterShaderDataSize());
+    for (PxU32 i = 0; i < LAYER_WORDS; ++i) rules[i] = current ? current[i] : ~PxU64(0);
     const PxU64 bit1 = PxU64(1) << (group1 + 32 * (group2 % 2));
     const PxU64 bit2 = PxU64(1) << (group2 + 32 * (group1 % 2));
     if (enable) {
@@ -166,43 +107,13 @@ void physx::setGroupCollisionFlag(PxScene& scene, PxU32 group1, PxU32 group2, bo
         rules[group1 / 2] &= ~bit2;
         rules[group2 / 2] &= ~bit1;
     }
-    writeRules(scene, rules);
-    PxMarkSceneFilterPairDirty(scene, group1, group2, false);
+    scene.setFilterShaderData(rules, sizeof(rules));
+    PxInvalidateSceneQueryStaticTimestamp(scene);
+    PxMarkSceneFilterPairDirty(scene, group1, group2);
 }
 
 bool physx::shouldCollide(const PxScene& scene, const PxFilterData& first, const PxFilterData& second) {
-    return pairCollisionEnabled(scene.getFilterShaderData(), scene.getFilterShaderDataSize(), first, second);
-}
-
-void physx::setPairIgnored(PxScene& scene, PxU32 first, PxU32 second, bool ignored) {
-    auto rules = copyRules(scene);
-    const PxU64 key = pairKey(first, second);
-    const auto pos = std::lower_bound(rules.begin() + LAYER_WORDS, rules.end(), key);
-    const bool found = pos != rules.end() && *pos == key;
-    if (found == ignored) return;
-    if (ignored) rules.insert(pos, key);
-    else rules.erase(pos);
-    writeRules(scene, rules);
-    PxMarkSceneFilterPairDirty(scene, first, second, true);
-}
-
-void physx::removeIgnoredPairs(PxScene& scene, PxU32 shapeId) {
-    if (scene.getFilterShaderDataSize() <= LAYER_WORDS * sizeof(PxU64)) return;
-    auto rules = copyRules(scene);
-    const auto end = std::remove_if(rules.begin() + LAYER_WORDS, rules.end(), [shapeId](PxU64 key) {
-        return static_cast<PxU32>(key >> 32) == shapeId || static_cast<PxU32>(key) == shapeId;
-    });
-    if (end == rules.end()) return;
-    rules.erase(end, rules.end());
-    writeRules(scene, rules);
-}
-
-PxU16 physx::getGroup(const PxActor& actor) {
-    PxFilterData fd;
-    if (!getFilterData(actor, fd)) {
-        return 0;
-    }
-    return PxU16(fd.word0);
+    return getGroupCollisionFlag(scene, first.word0, second.word0);
 }
 
 void physx::setGroup(PxActor& actor, const PxU32 collisionGroup) {
@@ -242,12 +153,4 @@ bool physx::setShapeGroup(PxShape& shape, const PxU32 collisionGroup) {
         invalidateShapeSweepCache(shape);
     }
     return true;
-}
-
-void physx::setShapeLayerOverrides(PxShape& shape, PxU32 includeLayers, PxU32 excludeLayers) {
-    PxFilterData data = shape.getSimulationFilterData();
-    data.word2 = includeLayers;
-    data.word3 = excludeLayers;
-    shape.setSimulationFilterData(data);
-    invalidateShapeSweepCache(shape);
 }

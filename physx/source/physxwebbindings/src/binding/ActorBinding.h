@@ -1,7 +1,9 @@
 
 #pragma once
 
+#include <cfloat>
 #include <emscripten.h>
+#include "PsInlineArray.h"
 #include <emscripten/bind.h>
 
 #include "../BindingHelper.h"
@@ -11,8 +13,7 @@ using namespace physx;
 using namespace emscripten;
 
 inline bool canApplyDynamicForce(const PxRigidBody &body) {
-    return body.getScene() != nullptr && !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) &&
-           !(body.getActorFlags() & PxActorFlag::eDISABLE_SIMULATION);
+    return body.getScene() != nullptr && !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC);
 }
 
 template <auto Apply, PxForceMode::Enum Mode>
@@ -27,52 +28,59 @@ static void applyWorldForceAtPosition(PxRigidBody &body, PxReal fx, PxReal fy, P
     applyForceAtPosition<PxRigidBodyExt::addForceAtPos, Mode>(body, PxVec3(fx, fy, fz), PxVec3(x, y, z));
 }
 
-inline bool addExplosionForce(PxRigidBody &body, PxReal strength, const PxVec3 &origin, double radius,
-                              PxReal upwardOffset, PxForceMode::Enum mode) {
-    if (!canApplyDynamicForce(body) || !origin.isFinite() || !PxIsFinite(strength) ||
-        !PxIsFinite(radius) || radius < 0 || !PxIsFinite(upwardOffset)) return false;
+static bool isUsableMassProperty(PxReal value) {
+    return value >= FLT_MIN && PxIsFinite(value);
+}
 
-    const PxTransform pose = body.getGlobalPose();
-    const PxVec3 center = pose.transform(body.getCMassLocalPose().p);
-    PxVec3 point = center;
-    PxReal closest = PX_MAX_F32;
-    for (PxU32 i = 0, count = body.getNbShapes(); i < count; ++i) {
-        PxShape *shape;
-        body.getShapes(&shape, 1, i);
-        const PxGeometryHolder geometry = shape->getGeometry();
-        if (!isVolumeGeometry(geometry.getType())) continue;
+static PxReal setDensity(PxRigidBody &body, PxReal density, bool automaticCenterOfMass, bool automaticInertiaTensor) {
+    if (!isUsableMassProperty(density))
+        return 0.0f;
 
-        PxVec3 surface;
-        const PxReal distance = PxGeometryQuery::pointDistance(origin, geometry.any(), pose * shape->getLocalPose(), &surface);
-        if (distance == 0) {
-            point = center;
-            break;
+    // Uniform density scales mass and moments without changing the centroid or principal axes.
+    physx::shdfnd::InlineArray<PxShape *, 16> shapes;
+    shapes.resize(body.getNbShapes());
+    PxU32 shapeCount = 0;
+    const PxU32 count = body.getShapes(shapes.begin(), shapes.size());
+    for (PxU32 i = 0; i < count; ++i) {
+        PxShape *shape = shapes[i];
+        if (!(shape->getFlags() & PxShapeFlag::eSIMULATION_SHAPE)) continue;
+        const auto type = shape->getGeometryType();
+        if (type != PxGeometryType::eBOX && type != PxGeometryType::eSPHERE &&
+            type != PxGeometryType::eCAPSULE && type != PxGeometryType::eCONVEXMESH) return 0.0f;
+        shapes[shapeCount++] = shape;
+    }
+    const PxMassProperties properties = PxRigidBodyExt::computeMassPropertiesFromShapes(shapes.begin(), shapeCount);
+    const PxReal mass = properties.mass * density;
+    if (!isUsableMassProperty(mass))
+        return 0.0f;
+
+    PxTransform pose;
+    PxVec3 tensor;
+    if (automaticCenterOfMass || automaticInertiaTensor) {
+        const PxVec3 center = properties.centerOfMass;
+        if (!center.isFinite())
+            return 0.0f;
+        pose = body.getCMassLocalPose();
+        if (automaticCenterOfMass)
+            pose.p = center;
+        if (automaticInertiaTensor) {
+            const PxMat33 &inertia = properties.inertiaTensor;
+            if (!inertia.column0.isFinite() || !inertia.column1.isFinite() || !inertia.column2.isFinite())
+                return 0.0f;
+            tensor = PxDiagonalize(inertia, pose.q) * density;
+            if (!isUsableMassProperty(tensor.x) || !isUsableMassProperty(tensor.y) || !isUsableMassProperty(tensor.z))
+                return 0.0f;
         }
-        if (distance > 0 && distance < closest) {
-            closest = distance;
-            point = surface;
-        }
+        if (!pose.isSane())
+            return 0.0f;
     }
 
-    const double x = double(point.x) - origin.x;
-    const double y = double(point.y) - origin.y;
-    const double z = double(point.z) - origin.z;
-    const double xzSquared = x * x + z * z;
-    const double falloff = radius == 0 ? 1.0 : 1.0 - std::sqrt(xzSquared + y * y) / radius;
-    if (falloff <= 0) return false;
-
-    const double raisedY = y + upwardOffset;
-    const double length = std::sqrt(xzSquared + raisedY * raisedY);
-    if (length == 0) return false;
-
-    const double scale = strength * falloff / length;
-    const PxVec3 force(PxReal(x * scale), PxReal(raisedY * scale), PxReal(z * scale));
-    const PxVec3 torque = (point - center).cross(force);
-    if (!force.isFinite() || !torque.isFinite()) return false;
-    // Pass the same mode to both accumulators so acceleration and velocity changes bypass mass and inertia.
-    body.addForce(force, mode, true);
-    body.addTorque(torque, mode, true);
-    return true;
+    body.setMass(mass);
+    if (automaticInertiaTensor)
+        body.setMassSpaceInertiaTensor(tensor);
+    if (automaticCenterOfMass || automaticInertiaTensor)
+        body.setCMassLocalPose(pose);
+    return mass;
 }
 
 EMSCRIPTEN_BINDINGS(physx_actor) {
@@ -207,42 +215,9 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                               body.addForce(force, mode, true);
                           }
                       }))  // ✅
-            .function("addRelativeForce",
-                      optional_override([](PxRigidBody &body, const PxVec3 &force, PxForceMode::Enum mode) {
-                          if (!canApplyDynamicForce(body)) return;
-                          const PxVec3 worldForce = body.getGlobalPose().rotate(force);
-                          if (worldForce.isFinite()) body.addForce(worldForce, mode, true);
-                      }))
-            .function("addRelativeTorque",
-                      optional_override([](PxRigidBody &body, const PxVec3 &torque, PxForceMode::Enum mode) {
-                          if (!canApplyDynamicForce(body)) return;
-                          const PxVec3 worldTorque = body.getGlobalPose().rotate(torque);
-                          if (worldTorque.isFinite()) body.addTorque(worldTorque, mode, true);
-                      }))
-            .function("addExplosionForce", &addExplosionForce)
             .function("addForceAtPos", &applyWorldForceAtPosition<PxForceMode::eFORCE>)
-            .function("addForceAtLocalPos",
-                      &applyForceAtPosition<PxRigidBodyExt::addForceAtLocalPos, PxForceMode::eFORCE>)
-            .function("addLocalForceAtLocalPos",
-                      &applyForceAtPosition<PxRigidBodyExt::addLocalForceAtLocalPos, PxForceMode::eFORCE>)
-            .function("addImpulseAtPos",
-                      &applyWorldForceAtPosition<PxForceMode::eIMPULSE>)
-            .function("addImpulseAtLocalPos",
-                      &applyForceAtPosition<PxRigidBodyExt::addForceAtLocalPos, PxForceMode::eIMPULSE>)
-            .function("addLocalImpulseAtLocalPos",
-                      &applyForceAtPosition<PxRigidBodyExt::addLocalForceAtLocalPos, PxForceMode::eIMPULSE>)
-            .function("getVelocityAtPos", optional_override([](PxRigidBody &body, const PxVec3 &pos, const val &out) {
-                          const PxVec3 velocity = PxRigidBodyExt::getVelocityAtPos(body, pos);
-                          out.call<void>("set", velocity.x, velocity.y, velocity.z);
-                      }))
-            .function("getLocalVelocityAtLocalPos", optional_override([](PxRigidBody &body, const PxVec3 &pos, const val &out) {
-                          const PxVec3 velocity = PxRigidBodyExt::getLocalVelocityAtLocalPos(body, pos);
-                          out.call<void>("set", velocity.x, velocity.y, velocity.z);
-                      }))
+            .function("addImpulseAtPos", &applyWorldForceAtPosition<PxForceMode::eIMPULSE>)
             .function("setRigidBodyFlag", &PxRigidBody::setRigidBodyFlag) // ✅
-            .function("getRigidBodyFlags", optional_override([](PxRigidBody &body, PxRigidBodyFlag::Enum flag) {
-                          return (bool)(body.getRigidBodyFlags() & flag);
-                      }))  // ✅
             .function("setMassAndUpdateInertia", optional_override([](PxRigidBody &body, PxReal mass) {
                           if (!PxIsFinite(mass) || mass <= 0.0f) {
                               return false;
@@ -251,42 +226,14 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
                       })); // ✅
     /** PhysXDynamicCollider ✅ */
     class_<PxRigidDynamic, base<PxRigidBody>>("PxRigidDynamic")
-            .function("setDensity", optional_override([](PxRigidDynamic &body, PxReal density,
-                                                          bool automaticCenterOfMass, bool automaticInertiaTensor) {
-                          const PxScene *scene = body.getScene();
-                          if (scene && !PxIsSceneSimulationIdle(*scene)) return 0.0f;
-                          return PxRigidBodyExt::setDensity(body, density, automaticCenterOfMass, automaticInertiaTensor);
-                      }))
-            .function("setSimulationEnabled", optional_override([](PxRigidDynamic &body, bool enabled) {
-                          const auto flag = PxActorFlag::eDISABLE_SIMULATION;
-                          if (enabled == !(body.getActorFlags() & flag)) return false;
-                          body.setActorFlag(flag, !enabled);
-                          if (enabled && !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC)) {
-                              const PxScene *scene = body.getScene();
-                              body.setWakeCounter(scene ? scene->getWakeCounterResetValue()
-                                                        : PxSceneDesc(PxTolerancesScale()).wakeCounterResetValue);
-                          }
-                          return true;
-                      }))
-            .function("setSleepEventId", optional_override([](PxRigidDynamic &body, PxU32 id) {
-                          body.userData = reinterpret_cast<void *>(static_cast<uintptr_t>(id));
-                          body.setActorFlag(PxActorFlag::eSEND_SLEEP_NOTIFIES, id != 0);
-                      }))
+            .function("setDensity", &setDensity)
             .function("setSleepThreshold", optional_override([](PxRigidDynamic &body, PxReal threshold) {
                           if (PxIsFinite(threshold) && threshold >= 0.0f) {
                               body.setSleepThreshold(threshold);
                           }
                       }))  // ✅
             // .function("getSleepThreshold", &PxRigidDynamic::getSleepThreshold)
-            .function("setSolverIterationCounts",
-                      optional_override([](PxRigidDynamic &body, double minPositionIters, double minVelocityIters) {
-                          PxU32 posIters = 0;
-                          PxU32 velIters = 0;
-                          if (tryParseIntRange(minPositionIters, 1u, 255u, posIters) &&
-                              tryParseIntRange(minVelocityIters, 1u, 255u, velIters)) {
-                              body.setSolverIterationCounts(posIters, velIters);
-                          }
-                      }))  // ✅
+            .function("setSolverIterationCounts", &PxRigidDynamic::setSolverIterationCounts)
             .function("wakeUp", optional_override([](PxRigidDynamic &body) {
                           if (canApplyDynamicForce(body)) {
                               body.wakeUp();
@@ -305,23 +252,13 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
             .function("moveKinematic", optional_override([](PxRigidDynamic &body, bool hasPosition,
                       PxReal x, PxReal y, PxReal z, bool hasRotation, double qx, double qy, double qz, double qw) {
                           if ((!hasPosition && !hasRotation) || !body.getScene() ||
-                              !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) ||
-                              (body.getActorFlags() & PxActorFlag::eDISABLE_SIMULATION)) return;
+                              !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC)) return;
                           PxTransform pose;
                           if (!body.getKinematicTarget(pose)) pose = body.getGlobalPose();
                           if (hasPosition) pose.p = PxVec3(x, y, z);
-                          if (hasRotation) pose.q = webKinematicRotation(qx, qy, qz, qw);
+                          if (hasRotation) pose.q = webRotation(qx, qy, qz, qw);
                           if (pose.isSane()) body.setKinematicTarget(pose);
                       }))
-            .function("setKinematicTarget",
-                      optional_override([](PxRigidDynamic &body, const PxVec3 &pos, const PxQuat &rot) {
-                          if (!body.getScene() || !(body.getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) ||
-                              (body.getActorFlags() & PxActorFlag::eDISABLE_SIMULATION) || !pos.isFinite() ||
-                              !rot.isSane()) {
-                              return;
-                          }
-                          body.setKinematicTarget(PxTransform(pos, rot));
-                      }))  // ✅
             .function("getKinematicTarget", optional_override([](const PxRigidDynamic &body) -> val {
                           PxTransform target;
                           if (body.getKinematicTarget(target)) {
@@ -338,11 +275,7 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
             .value("eKINEMATIC", PxRigidBodyFlag::Enum::eKINEMATIC)
             .value("eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES",PxRigidBodyFlag::Enum::eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES)
             .value("eENABLE_CCD", PxRigidBodyFlag::Enum::eENABLE_CCD)
-            .value("eENABLE_CCD_FRICTION", PxRigidBodyFlag::Enum::eENABLE_CCD_FRICTION)
-            .value("eENABLE_POSE_INTEGRATION_PREVIEW", PxRigidBodyFlag::Enum::eENABLE_POSE_INTEGRATION_PREVIEW)
-            .value("eENABLE_SPECULATIVE_CCD", PxRigidBodyFlag::Enum::eENABLE_SPECULATIVE_CCD)
-            .value("eENABLE_CCD_MAX_CONTACT_IMPULSE", PxRigidBodyFlag::Enum::eENABLE_CCD_MAX_CONTACT_IMPULSE)
-            .value("eRETAIN_ACCELERATIONS", PxRigidBodyFlag::Enum::eRETAIN_ACCELERATIONS);
+            .value("eENABLE_SPECULATIVE_CCD", PxRigidBodyFlag::Enum::eENABLE_SPECULATIVE_CCD);
 }
 
 namespace emscripten {

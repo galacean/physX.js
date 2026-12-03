@@ -1,20 +1,13 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cmath>
 #include <emscripten.h>
 #include <emscripten/bind.h>
-#include <vector>
 
 #include "../BindingHelper.h"
 #include "../SimulationFilterShader.h"
-#include "PsInlineArray.h"
 #include "PxPhysicsAPI.h"
-
-namespace physx {
-    void setControllerSlopeWalls(PxController &controller, PxF32 wallHeight, PxF32 jumpHeight);
-}
 
 using namespace physx;
 using namespace emscripten;
@@ -32,20 +25,14 @@ inline bool isSolidControllerShape(const PxShape *shape) {
     return shape && (shape->getFlags() & PxShapeFlag::eSIMULATION_SHAPE);
 }
 
-using ControllerExcludedIds = shdfnd::InlineArray<PxU32, 8>;
-
 struct ControllerLayerFilter : PxQueryFilterCallback, PxControllerFilterCallback {
     const PxScene &scene;
-    PxFilterData controllerData;
-    PxU32 layerMask;
-    const ControllerExcludedIds &excluded;
+    const PxFilterData controllerData;
 
-    ControllerLayerFilter(const PxScene &owner, PxFilterData data, PxU32 mask, const ControllerExcludedIds &excludedIds)
-        : scene(owner), controllerData(data), layerMask(mask), excluded(excludedIds) {}
+    ControllerLayerFilter(const PxScene &owner, PxFilterData data) : scene(owner), controllerData(data) {}
 
     PxQueryHitType::Enum preFilter(const PxFilterData &, const PxShape *shape,
-                                   const PxRigidActor *actor, PxHitFlags &) override {
-        if (actor->getActorFlags() & PxActorFlag::eDISABLE_SIMULATION) return PxQueryHitType::eNONE;
+                                   const PxRigidActor *, PxHitFlags &) override {
         return accepts(shape) ? PxQueryHitType::eBLOCK : PxQueryHitType::eNONE;
     }
 
@@ -59,99 +46,18 @@ struct ControllerLayerFilter : PxQueryFilterCallback, PxControllerFilterCallback
 
 private:
     bool accepts(const PxShape *shape) const {
-        // Solid shapes block movement independently of scene-query participation.
-        if (!isSolidControllerShape(shape)) return false;
-
-        const PxFilterData target = shape->getSimulationFilterData();
-        return target.word0 < 32 && (layerMask & (1u << target.word0)) &&
-               std::find(excluded.begin(), excluded.end(), target.word1) == excluded.end() &&
-               physx::shouldCollide(scene, controllerData, target);
+        return isSolidControllerShape(shape) &&
+               physx::shouldCollide(scene, controllerData, shape->getSimulationFilterData());
     }
 };
 
-struct ControllerInteractionFilter : PxControllerFilterCallback {
-    const PxScene &scene;
-
-    explicit ControllerInteractionFilter(const PxScene &owner) : scene(owner) {}
-
-    bool filter(const PxController &first, const PxController &second) override {
-        const PxShape *firstShape = getControllerShape(first);
-        const PxShape *secondShape = getControllerShape(second);
-        return isSolidControllerShape(firstShape) && isSolidControllerShape(secondShape) &&
-               physx::shouldCollide(scene, firstShape->getSimulationFilterData(), secondShape->getSimulationFilterData());
-    }
-};
-
-class ControllerHitReport final : public PxUserControllerHitReport {
-public:
-    bool collecting = false;
-    std::vector<double> values{1};
-
-    void onShapeHit(const PxControllerShapeHit &hit) override {
-        if (collecting) append(hit, hit.shape);
-    }
-
-    void onControllerHit(const PxControllersHit &hit) override {
-        if (!collecting) return;
-        if (const PxShape *shape = getControllerShape(*hit.other)) {
-            append(hit, shape);
-        }
-    }
-
-    void onObstacleHit(const PxControllerObstacleHit &) override {}
-
-private:
-    void append(const PxControllerHit &hit, const PxShape *shape) {
-        const auto start = static_cast<size_t>(values[0]);
-        const auto end = start + 11;
-        if (values.size() < end) values.resize(end);
-        values[0] = end;
-        double *out = values.data() + start;
-        *out++ = getUUID(shape);
-        *out++ = hit.worldPos.x;
-        *out++ = hit.worldPos.y;
-        *out++ = hit.worldPos.z;
-        *out++ = hit.worldNormal.x;
-        *out++ = hit.worldNormal.y;
-        *out++ = hit.worldNormal.z;
-        *out++ = hit.dir.x;
-        *out++ = hit.dir.y;
-        *out++ = hit.dir.z;
-        *out = hit.length;
-    }
-};
-
-inline ControllerHitReport &getControllerHitReport() {
-    static ControllerHitReport report;
-    return report;
-}
-
-inline PxU32 moveController(PxController &controller, const PxVec3 &disp, PxF32 minDist, PxF32 elapsedTime,
-                           bool collectHits, PxU32 layerMask = ~PxU32(0), const val *excludedIds = nullptr) {
-    auto &report = getControllerHitReport();
+inline PxU32 moveController(PxController &controller, const PxVec3 &disp, PxF32 minDist, PxF32 elapsedTime) {
     if (!disp.isFinite() || !PxIsFinite(minDist) || minDist < 0.0f ||
-        !PxIsFinite(elapsedTime) || elapsedTime < 0.0f) {
-        report.values[0] = 1;
-        return 0;
-    }
-
-    ControllerExcludedIds excluded;
-    if (excludedIds && !excludedIds->isUndefined() && !excludedIds->isNull()) {
-        const auto count = (*excludedIds)["length"].as<PxU32>();
-        excluded.resize(count);
-        for (PxU32 i = 0; i < count; ++i) excluded[i] = (*excludedIds)[i].as<PxU32>();
-    }
+        !PxIsFinite(elapsedTime) || elapsedTime < 0.0f) return 0;
 
     const PxShape *shape = getControllerShape(controller);
-    ControllerLayerFilter filter(*controller.getScene(), shape ? shape->getSimulationFilterData() : PxFilterData(),
-                                 layerMask, excluded);
-    PxControllerFilters filters(nullptr, &filter, &filter);
-    filters.mReuseGeometryCache = layerMask == ~PxU32(0) && excluded.size() == 0;
-    report.values[0] = 1;
-    report.collecting = collectHits;
-    const PxU32 flags = controller.move(disp, minDist, elapsedTime, filters);
-    report.collecting = false;
-    return flags;
+    ControllerLayerFilter filter(*controller.getScene(), shape ? shape->getSimulationFilterData() : PxFilterData());
+    return controller.move(disp, minDist, elapsedTime, PxControllerFilters(nullptr, &filter, &filter));
 }
 
 class ControllerPlatformBehavior final : public PxControllerBehaviorCallback {
@@ -169,57 +75,18 @@ public:
     }
 };
 
-inline val getControllerMoveHits() {
-    const auto &values = getControllerHitReport().values;
-    if (values[0] == 1) return val::null();
-    static val view = val::null();
-    // A WebAssembly memory grow detaches the previous view.
-    if (view.isNull() || view["length"].as<size_t>() != values.size()) {
-        view = val(typed_memory_view(values.size(), values.data()));
-    }
-    return view;
-}
-
 EMSCRIPTEN_BINDINGS(physx_controller) {
-    function("getControllerMoveHits", &getControllerMoveHits);
 
     enum_<PxCapsuleClimbingMode::Enum>("PxCapsuleClimbingMode")
-            .value("eCONSTRAINED", PxCapsuleClimbingMode::Enum::eCONSTRAINED)
-            .value("eLAST", PxCapsuleClimbingMode::Enum::eLAST)
-            .value("eEASY", PxCapsuleClimbingMode::Enum::eEASY);
-    // enum_<PxControllerShapeType::Enum>("PxControllerShapeType")
-    //         .value("eBOX", PxControllerShapeType::Enum::eBOX)
-    //         .value("eCAPSULE", PxControllerShapeType::Enum::eCAPSULE);
-    enum_<PxControllerNonWalkableMode::Enum>("PxControllerNonWalkableMode") // ✅
-            .value("ePREVENT_CLIMBING", PxControllerNonWalkableMode::Enum::ePREVENT_CLIMBING) // ✅
-            .value("ePREVENT_CLIMBING_AND_FORCE_SLIDING",
-                   PxControllerNonWalkableMode::Enum::ePREVENT_CLIMBING_AND_FORCE_SLIDING); // ✅
-    enum_<PxControllerCollisionFlag::Enum>("PxControllerCollisionFlag") // ✅
-            .value("eCOLLISION_SIDES", PxControllerCollisionFlag::Enum::eCOLLISION_SIDES) // ✅
-            .value("eCOLLISION_UP", PxControllerCollisionFlag::Enum::eCOLLISION_UP) // ✅
-            .value("eCOLLISION_DOWN", PxControllerCollisionFlag::Enum::eCOLLISION_DOWN); // ✅
-    // class_<PxControllerCollisionFlags>("PxControllerCollisionFlags")
-    //         .constructor<int>()
-    //         .function("isSet", &PxControllerCollisionFlags::isSet);
-    /** PhysXCharacterControllerManager ✅ */
+            .value("eCONSTRAINED", PxCapsuleClimbingMode::eCONSTRAINED);
+
     class_<PxControllerManager>("PxControllerManager")
             // .function("purgeControllers", &PxControllerManager::purgeControllers)                              // ✅
             .function("createController", optional_override([](PxControllerManager &manager, PxControllerDesc &desc) {
                           static ControllerPlatformBehavior platformBehavior;
-                          desc.reportCallback = &getControllerHitReport();
                           desc.behaviorCallback = &platformBehavior;
                           return manager.createController(desc);
                       }), allow_raw_pointers())  // ✅
-            .function("setOverlapRecoveryModule", &PxControllerManager::setOverlapRecoveryModule)
-            .function("setPreciseSweeps", &PxControllerManager::setPreciseSweeps)
-            .function("setPreventVerticalSlidingAgainstCeiling", &PxControllerManager::setPreventVerticalSlidingAgainstCeiling)
-            .function("computeInteractions", optional_override([](PxControllerManager &manager, PxF32 elapsedTime) {
-                          if (PxIsFinite(elapsedTime) && elapsedTime >= 0.0f) {
-                              ControllerInteractionFilter filter(manager.getScene());
-                              manager.computeInteractions(elapsedTime, &filter);
-                          }
-                      }))
-            .function("shiftOrigin", &PxControllerManager::shiftOrigin)
             .function("release", &PxControllerManager::release);  // ✅
             // .function("setTessellation", &PxControllerManager::setTessellation)                                // ✅
     /** PhysXCharacterControllerDesc ✅ */
@@ -229,21 +96,15 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
             .property("position", &PxControllerDesc::position)                        // ✅
             .property("upDirection", &PxControllerDesc::upDirection)                  // ✅
             .property("slopeLimit", &PxControllerDesc::slopeLimit)                    // ✅
-            .property("invisibleWallHeight", &PxControllerDesc::invisibleWallHeight)  // ✅
-            .property("maxJumpHeight", &PxControllerDesc::maxJumpHeight)              // ✅
             .property("contactOffset", &PxControllerDesc::contactOffset)              // ✅
             .property("stepOffset", &PxControllerDesc::stepOffset)                    // ✅
-            .property("density", &PxControllerDesc::density)                          // ✅
-            .property("scaleCoeff", &PxControllerDesc::scaleCoeff)                    // ✅
-            .property("volumeGrowth", &PxControllerDesc::volumeGrowth)                // ✅
             .function("setNonWalkableMode", optional_override([](PxControllerDesc &desc, int mode) {
-                          return desc.nonWalkableMode = PxControllerNonWalkableMode::Enum(mode);
+                          desc.nonWalkableMode = PxControllerNonWalkableMode::Enum(mode);
                       }))  // ✅
             .function("setMaterial", optional_override([](PxControllerDesc &desc, PxMaterial *material) {
-                          return desc.material = material;
+                          desc.material = material;
                       }),
-                      allow_raw_pointers())                                                      // ✅
-            .property("registerDeletionListener", &PxControllerDesc::registerDeletionListener);  // ✅
+                      allow_raw_pointers());
     /** PhysXCapsuleCharacterControllerDesc ✅ */
     class_<PxCapsuleControllerDesc, base<PxControllerDesc>>("PxCapsuleControllerDesc")
             .constructor<>()
@@ -263,17 +124,12 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
             .function("move", optional_override([](PxController &controller, PxReal x, PxReal y, PxReal z,
                                                    PxReal minDist, PxReal elapsedTime) {
                           static double result[4];
-                          result[0] = moveController(controller, PxVec3(x, y, z), minDist, elapsedTime, false);
+                          result[0] = moveController(controller, PxVec3(x, y, z), minDist, elapsedTime);
                           const PxExtendedVec3 &position = controller.getPosition();
                           result[1] = position.x;
                           result[2] = position.y;
                           result[3] = position.z;
                           return reinterpret_cast<uintptr_t>(result);
-                      }))
-            .function("moveWithFilter", optional_override([](PxController &controller, const PxVec3 &disp, PxF32 minDist,
-                                                             PxF32 elapsedTime, bool collectHits, PxU32 layerMask,
-                                                             const val &excludedIds) {
-                          return moveController(controller, disp, minDist, elapsedTime, collectHits, layerMask, &excludedIds);
                       }))
             .function("setPosition", optional_override([](PxController &controller, const PxExtendedVec3 &pos) {
                           if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) {
@@ -282,13 +138,6 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
                           return controller.setPosition(pos);
                       }))                                         // ✅
             .function("getPosition", &PxController::getPosition)  // ✅
-            .function("setFootPosition", optional_override([](PxController &controller, const PxExtendedVec3 &pos) {
-                          return toVec3(pos).isFinite() && controller.setFootPosition(pos);
-                      }))
-            .function("getFootPosition", optional_override([](const PxController &controller, const val &out) {
-                          const PxExtendedVec3 position = controller.getFootPosition();
-                          out.call<void>("set", position.x, position.y, position.z);
-                      }))
             .function("setStepOffset", optional_override([](PxController &controller, PxF32 offset) {
                           if (PxIsFinite(offset) && offset >= 0.0f) {
                               controller.setStepOffset(offset);
@@ -319,63 +168,22 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
                           }
                       }))  // ✅
             // .function("invalidateCache", &PxController::invalidateCache)    // ✅
-            .function("resize", optional_override([](PxController &controller, PxF32 height) {
-                          // PhysX expects a capsule's cylindrical height or a box's half height.
-                          if (PxIsFinite(height) && height > 0.0f) {
-                              controller.resize(height);
-                          }
-                      }))
             /** PxCapsuleController ✅ */
             .function("setRadius", optional_override([](PxController &ctrl, PxF32 radius) {
-                          if (ctrl.getType() == PxControllerShapeType::eCAPSULE && PxIsFinite(radius) &&
-                              radius > 0.0f) {
+                          if (PxIsFinite(radius) && radius > 0.0f) {
                               static_cast<PxCapsuleController *>(&ctrl)->setRadius(radius);
                           }
                       }))  // ✅
             .function("setHeight", optional_override([](PxController &ctrl, PxF32 height) {
-                          if (ctrl.getType() == PxControllerShapeType::eCAPSULE && PxIsFinite(height) &&
-                              height > 0.0f) {
+                          if (PxIsFinite(height) && height > 0.0f) {
                               static_cast<PxCapsuleController *>(&ctrl)->setHeight(height);
                           }
                       }))  // ✅
-            .function("setClimbingMode", optional_override([](PxController &ctrl, int mode) {
-                          return ctrl.getType() == PxControllerShapeType::eCAPSULE &&
-                                 (mode == PxCapsuleClimbingMode::eEASY ||
-                                  mode == PxCapsuleClimbingMode::eCONSTRAINED) &&
-                                 static_cast<PxCapsuleController &>(ctrl).setClimbingMode(
-                                         PxCapsuleClimbingMode::Enum(mode));
-                      }))
             .function("setUUID", optional_override([](PxController &ctrl, uint32_t uuid) {
                           if (PxShape *shape = getControllerShape(ctrl)) {
                               setUUID(*shape, uuid);
                           }
                       }))  // ✅
-            .function("setLayerOverrides", optional_override([](PxController &ctrl, PxU32 include, PxU32 exclude) {
-                          if (PxShape *shape = getControllerShape(ctrl)) {
-                              physx::setShapeLayerOverrides(*shape, include, exclude);
-                          }
-                      }))
-            .function("setSceneQueryEnabled", optional_override([](PxController &ctrl, bool enabled) {
-                          if (PxShape *shape = getControllerShape(ctrl)) {
-                              setSceneQueryEnabled(*shape, enabled);
-                          }
-                      }))
-            .function("setContactEventsEnabled", optional_override([](PxController &ctrl, bool enabled) {
-                          if (PxShape *shape = getControllerShape(ctrl)) {
-                              setShapeContactEventsEnabled(*shape, enabled);
-                          }
-                      }))
-            .function("setContactModificationEnabled", optional_override([](PxController &ctrl, bool enabled) {
-                          if (PxShape *shape = getControllerShape(ctrl)) {
-                              setShapeContactModificationEnabled(*shape, enabled);
-                          }
-                      }))
-            .function("setDetectCollisions", optional_override([](PxController &ctrl, bool enabled) {
-                          if (PxShape *shape = getControllerShape(ctrl)) {
-                              shape->setFlag(PxShapeFlag::eSIMULATION_SHAPE, enabled);
-                          }
-                      }))
-            .function("setSlopeWalls", &physx::setControllerSlopeWalls)
             .function("getActor", &PxController::getActor, allow_raw_pointers());  // ✅
 }
 
