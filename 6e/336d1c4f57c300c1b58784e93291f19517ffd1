@@ -1,0 +1,121 @@
+physx/source/physx/src/NpPhysics.cpp
+  s_a20fbf413cca3c::t_11389d002f4a0b 717,719
+physx/include/PxPhysics.h
+  s_a20fbf413cca3c::t_11389d002f4a0b 724
+physx/source/physxwebbindings/src/binding/QueryBinding.h
+  s_a20fbf413cca3c::t_af32fa4fcf2cf5 16-17,21-22,32,38,40,89-90,99,107,110,118,124-126,132,135-136
+physx/include/extensions/PxMassProperties.h
+  s_a20fbf413cca3c::t_11a946a7570baf 138
+physx/source/physx/src/NpScene.cpp
+  s_a20fbf413cca3c::t_11389d002f4a0b 2912-2917
+physx/source/physxwebbindings/src/binding/ControllerBinding.h
+  s_a20fbf413cca3c::t_3bd722f6273223 30,32,35,49-50,54,56,59-60,81-82,102,105,107,127,173,178
+physx/source/physxwebbindings/src/SimulationFilterShader.cpp
+  s_a20fbf413cca3c::t_2a775fefba7d85 65,98-100,110-112,116
+physx/source/physxwebbindings/src/PxWebBindings.cpp
+  s_a20fbf413cca3c::t_53629c5c260ce8 24,39,58,77,79,82-90,98,101-103,107-109,111,130
+physx/source/physxcharacterkinematic/src/CctBoxController.h
+  s_a20fbf413cca3c::t_7bc7718eae4dc6 56,80-81
+physx/source/physxwebbindings/src/binding/JointBinding.h
+  s_a20fbf413cca3c::t_53629c5c260ce8 30,32-33,160
+physx/include/PxShape.h
+  s_a20fbf413cca3c::t_11a946a7570baf 113
+physx/include/characterkinematic/PxController.h
+  s_a20fbf413cca3c::t_7bc7718eae4dc6 283
+physx/source/physx/src/buffering/ScbBody.h
+  s_a20fbf413cca3c::t_11a946a7570baf 660
+physx/source/simulationcontroller/include/ScScene.h
+  s_a20fbf413cca3c::t_11a946a7570baf 469,862
+  s_a20fbf413cca3c::t_2eec6c14a13397 863
+physx/source/simulationcontroller/src/ScConstraintSim.cpp
+  s_a20fbf413cca3c::t_11a946a7570baf 488,510
+physx/source/simulationcontroller/src/ScShapeInteraction.cpp
+  s_a20fbf413cca3c::t_11a946a7570baf 598,797-802,838
+physx/source/simulationcontroller/src/ScScene.cpp
+  s_a20fbf413cca3c::t_11a946a7570baf 588,1332,1350,1509-1519,4309-4312,4314-4316,5172
+physx/source/physx/src/NpRigidDynamic.cpp
+  s_a20fbf413cca3c::t_11a946a7570baf 514
+physx/source/physxwebbindings/src/binding/ActorBinding.h
+  s_a20fbf413cca3c::t_53629c5c260ce8 4,6,16,31-33,36-37,39,41-50,52-55,57-58,60-65,68-76,78-83,219,229,236,255,259,278
+  s_a20fbf413cca3c::t_704fa9bfdacd0c 35,40,59,66-67
+physx/source/simulationcontroller/src/ScShapeSim.cpp
+  s_a20fbf413cca3c::t_8b8a33a9cf2698 256-257,274
+physx/source/physxwebbindings/src/binding/ShapeBinding.h
+  s_a20fbf413cca3c::t_af32fa4fcf2cf5 66,71-74,102
+  s_a20fbf413cca3c::t_53629c5c260ce8 86
+physx/source/physxwebbindings/src/binding/SceneBinding.h
+  s_a20fbf413cca3c::t_af32fa4fcf2cf5 49-50,113,126-129,132-136,138-144,148,252,265,269,279
+  s_a20fbf413cca3c::t_53629c5c260ce8 203,211,213,239-240
+README.md
+  s_a20fbf413cca3c::t_704fa9bfdacd0c 39-42,128-129
+physx/source/simulationcontroller/src/ScShapeInteraction.h
+  s_a20fbf413cca3c::t_11a946a7570baf 88
+physx/source/physxcharacterkinematic/src/CctController.cpp
+  s_a20fbf413cca3c::t_11a946a7570baf 67-68
+physx/source/physxextensions/src/ExtRigidBodyExt.cpp
+  s_a20fbf413cca3c::t_11389d002f4a0b 385-398
+physx/source/physxcharacterkinematic/src/CctCapsuleController.cpp
+  s_a20fbf413cca3c::t_7bc7718eae4dc6 82,84-85
+physx/source/physxcharacterkinematic/src/CctCharacterControllerManager.cpp
+  s_a20fbf413cca3c::t_7bc7718eae4dc6 34-36,402,404-417,419-423,426-479,482,484-486,489,491-500,502-599,603-604,606-611,613-622,624-630,632-639,643,648-649,651-654,656-659,661,664-673,675-686
+physx/source/simulationcontroller/src/ScNPhaseCore.cpp
+  s_a20fbf413cca3c::t_11a946a7570baf 176,181-183
+  s_a20fbf413cca3c::t_935c9e3717def4 408-409
+physx/source/physxcharacterkinematic/src/CctCapsuleController.h
+  s_a20fbf413cca3c::t_7bc7718eae4dc6 56,80-81
+physx/source/physxcharacterkinematic/src/CctController.h
+  s_a20fbf413cca3c::t_7bc7718eae4dc6 65
+physx/source/physx/src/NpConstraint.cpp
+  s_a20fbf413cca3c::t_11a946a7570baf 97
+physx/source/physxcharacterkinematic/src/CctBoxController.cpp
+  s_a20fbf413cca3c::t_7bc7718eae4dc6 86,88-89,175-180
+physx/source/physx/src/NpRigidBodyTemplate.h
+  s_a20fbf413cca3c::t_11a946a7570baf 490
+physx/source/physxwebbindings/src/binding/CookingBinding.h
+  s_a20fbf413cca3c::t_53629c5c260ce8 23,52,78,80-81,85,89,95,97,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6e336d1c4f57c300c1b58784e93291f19517ffd1",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0b8afec7c40140": 1,
+    "t_11389d002f4a0b": 114,
+    "t_11a946a7570baf": 114,
+    "t_1608f1536ce414": 1,
+    "t_18fb0aa5400672": 1,
+    "t_273dee34c9912b": 1,
+    "t_2a775fefba7d85": 114,
+    "t_329a55f19eedd3": 1,
+    "t_3bd722f6273223": 114,
+    "t_53629c5c260ce8": 114,
+    "t_53a5a2a991e30b": 114,
+    "t_53f7d2971e9fd8": 1,
+    "t_6a56f57c78dce5": 114,
+    "t_6bccf9b8652964": 1,
+    "t_704fa9bfdacd0c": 114,
+    "t_787c7433762860": 114,
+    "t_7bc7718eae4dc6": 114,
+    "t_813ad7fcaac388": 114,
+    "t_858af947b3b1ee": 114,
+    "t_8b8a33a9cf2698": 114,
+    "t_8da1a9ca840f7d": 114,
+    "t_9a751a420eadbb": 114,
+    "t_a84aa50a002164": 114,
+    "t_ae100bd8b30c5c": 114,
+    "t_af32fa4fcf2cf5": 114,
+    "t_b3ef9413443ce5": 114,
+    "t_e3d4b83e3a9a16": 114
+  }
+}
