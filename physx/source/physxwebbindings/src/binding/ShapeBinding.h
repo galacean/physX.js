@@ -105,13 +105,11 @@ EMSCRIPTEN_BINDINGS(physx_shape) {
     class_<PxGeometry>("PxGeometry");
     /** PhysXBoxColliderShape ✅ */
     class_<PxBoxGeometry, base<PxGeometry>>("PxBoxGeometry")
-            .constructor<>()
             .constructor<float, float, float>()
             // .function("isValid", &PxBoxGeometry::isValid)
             .property("halfExtents", &PxBoxGeometry::halfExtents);  // ✅
     /** PhysXSphereColliderShape ✅ */
     class_<PxSphereGeometry, base<PxGeometry>>("PxSphereGeometry")
-            .constructor<>()
             .constructor<float>()
             .property("radius", &PxSphereGeometry::radius);  // ✅
             // .function("isValid", &PxSphereGeometry::isValid);

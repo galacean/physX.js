@@ -131,54 +131,33 @@ EMSCRIPTEN_BINDINGS(physx_controller) {
                           result[3] = position.z;
                           return reinterpret_cast<uintptr_t>(result);
                       }))
-            .function("setPosition", optional_override([](PxController &controller, const PxExtendedVec3 &pos) {
-                          if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) {
-                              return false;
-                          }
-                          return controller.setPosition(pos);
-                      }))                                         // ✅
+            .function("setPosition", &PxController::setPosition)
             .function("getPosition", &PxController::getPosition)  // ✅
             .function("setStepOffset", optional_override([](PxController &controller, PxF32 offset) {
-                          if (PxIsFinite(offset) && offset >= 0.0f) {
+                          if (PxIsFinite(offset)) {
                               controller.setStepOffset(offset);
                           }
                       }))  // ✅
             .function("setNonWalkableMode", optional_override([](PxController &controller, int mode) {
                           return controller.setNonWalkableMode(PxControllerNonWalkableMode::Enum(mode));
                       }))  // ✅
-            .function("setContactOffset", optional_override([](PxController &controller, PxF32 offset) {
-                          if (PxIsFinite(offset) && offset > 0.0f) {
-                              controller.setContactOffset(offset);
-                          }
-                      }))  // ✅
+            .function("setContactOffset", &PxController::setContactOffset)
             .function("setMaterial", optional_override([](PxController &ctrl, PxMaterial &material) {
                           if (PxShape *shape = getControllerShape(ctrl)) {
                               PxMaterial *materialPtr = &material;
                               shape->setMaterials(&materialPtr, 1);
                           }
                       }))
-            .function("setUpDirection", optional_override([](PxController &controller, const PxVec3 &up) {
-                          if (up.isFinite() && up.magnitudeSquared() > 0.0f) {
-                              controller.setUpDirection(up.getNormalized());
-                          }
-                      }))  // ✅
-            .function("setSlopeLimit", optional_override([](PxController &controller, PxF32 slopeLimit) {
-                          if (PxIsFinite(slopeLimit) && slopeLimit >= 0.0f) {
-                              controller.setSlopeLimit(slopeLimit);
-                          }
-                      }))  // ✅
+            .function("setUpDirection", &PxController::setUpDirection)
+            .function("setSlopeLimit", &PxController::setSlopeLimit)
             // .function("invalidateCache", &PxController::invalidateCache)    // ✅
             /** PxCapsuleController ✅ */
             .function("setRadius", optional_override([](PxController &ctrl, PxF32 radius) {
-                          if (PxIsFinite(radius) && radius > 0.0f) {
-                              static_cast<PxCapsuleController *>(&ctrl)->setRadius(radius);
-                          }
-                      }))  // ✅
+                          static_cast<PxCapsuleController &>(ctrl).setRadius(radius);
+                      }))
             .function("setHeight", optional_override([](PxController &ctrl, PxF32 height) {
-                          if (PxIsFinite(height) && height > 0.0f) {
-                              static_cast<PxCapsuleController *>(&ctrl)->setHeight(height);
-                          }
-                      }))  // ✅
+                          static_cast<PxCapsuleController &>(ctrl).setHeight(height);
+                      }))
             .function("setUUID", optional_override([](PxController &ctrl, uint32_t uuid) {
                           if (PxShape *shape = getControllerShape(ctrl)) {
                               setUUID(*shape, uuid);

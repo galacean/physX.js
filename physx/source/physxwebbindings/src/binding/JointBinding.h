@@ -47,21 +47,13 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
             .function("isBroken", optional_override([](const PxJoint &joint) {
                           return joint.getConstraintFlags().isSet(PxConstraintFlag::eBROKEN);
                       }))
-            .function("setInvMassScale0", optional_override([](PxJoint &joint, PxReal invMassScale) {
-                          if (PxIsFinite(invMassScale) && invMassScale >= 0.0f) {
-                              joint.setInvMassScale0(invMassScale);
-                          }
-                      }))  // ✅
+            .function("setInvMassScale0", &PxJoint::setInvMassScale0)
             .function("setInvInertiaScale0", optional_override([](PxJoint &joint, PxReal invInertiaScale) {
                           if (PxIsFinite(invInertiaScale) && invInertiaScale >= 0.0f) {
                               joint.setInvInertiaScale0(invInertiaScale);
                           }
                       }))  // ✅
-            .function("setInvMassScale1", optional_override([](PxJoint &joint, PxReal invMassScale) {
-                          if (PxIsFinite(invMassScale) && invMassScale >= 0.0f) {
-                              joint.setInvMassScale1(invMassScale);
-                          }
-                      }))  // ✅
+            .function("setInvMassScale1", &PxJoint::setInvMassScale1)
             .function("setInvInertiaScale1", optional_override([](PxJoint &joint, PxReal invInertiaScale) {
                           if (PxIsFinite(invInertiaScale) && invInertiaScale >= 0.0f) {
                               joint.setInvInertiaScale1(invInertiaScale);
@@ -77,9 +69,8 @@ EMSCRIPTEN_BINDINGS(physx_joint) {
             .function("getAngle", &PxRevoluteJoint::getAngle)        // ✅
             .function("getVelocity", &PxRevoluteJoint::getVelocity)  // ✅
             .function("setHardLimit", optional_override([](PxRevoluteJoint &joint, PxReal lowerLimit, PxReal upperLimit,
-                                                           PxReal contactDist, PxReal restitution) {
+                                                           PxReal contactDist) {
                           PxJointAngularLimitPair limit(lowerLimit, upperLimit, contactDist);
-                          limit.restitution = restitution;
                           if (limit.isValid() && limit.lower > -PxTwoPi && limit.upper < PxTwoPi) {
                               joint.setLimit(limit);
                           }
