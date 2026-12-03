@@ -1,0 +1,22 @@
+physx/source/physxwebbindings/src/binding/JointBinding.h
+  s_a20fbf413cca3c::t_59aafdc5676981 14-24,37,45,47,56,71-73,81-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ccfb1caedd3792dc727ce544f70d3fb853aec404",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d6c7a5bd1acaf": 117
+  }
+}
