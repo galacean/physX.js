@@ -1,0 +1,19 @@
+physx/source/physxwebbindings/src/binding/SceneBinding.h
+  s_a20fbf413cca3c::t_82e4dd80b1b257 214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9452c2fcc910c0db39683688682619bca4eef7a3",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
