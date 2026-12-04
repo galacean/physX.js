@@ -211,7 +211,6 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
 #if PX_SUPPORT_PVD
             .constructor<PxTolerancesScale>()
 #endif
-            .property("gravity", &PxSceneDesc::gravity)
             .function("setKinematicPairs", optional_override([](PxSceneDesc &desc, bool kineKine, bool staticKine) {
                           desc.kineKineFilteringMode = kineKine ? PxPairFilteringMode::eKEEP : PxPairFilteringMode::eDEFAULT;
                           desc.staticKineFilteringMode = staticKine ? PxPairFilteringMode::eKEEP : PxPairFilteringMode::eDEFAULT;

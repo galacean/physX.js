@@ -21,10 +21,6 @@ template <auto Create>
 static auto createJoint(PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &position0, const PxQuat &rotation0,
                         PxRigidActor *actor1, const PxVec3 &position1, const PxQuat &rotation1)
     -> decltype(Create(physics, actor0, PxTransform(position0, rotation0), actor1, PxTransform(position1, rotation1))) {
-    if (!position0.isFinite() || !rotation0.isSane() ||
-        !position1.isFinite() || !rotation1.isSane()) {
-        return nullptr;
-    }
     return Create(physics, actor0, PxTransform(position0, rotation0), actor1, PxTransform(position1, rotation1));
 }
 

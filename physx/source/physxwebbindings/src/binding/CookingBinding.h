@@ -88,8 +88,6 @@ EMSCRIPTEN_BINDINGS(physx_cooking) {
     class_<PxConvexMesh>("PxConvexMesh")
             .function("release", &PxConvexMesh::release);
     class_<PxConvexMeshGeometry, base<PxGeometry>>("PxConvexMeshGeometry");
-    enum_<PxConvexMeshGeometryFlag::Enum>("PxConvexMeshGeometryFlag")
-            .value("eTIGHT_BOUNDS", PxConvexMeshGeometryFlag::Enum::eTIGHT_BOUNDS);
 
     class_<PxCooking>("PxCooking")
 #if PX_SUPPORT_PVD
