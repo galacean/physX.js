@@ -131,27 +131,17 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
             .function("setMass", &PxRigidBody::setMass)
             // .function("getMass", &PxRigidBody::getMass)
             .function("setCMassLocalPose", optional_override([](PxRigidBody &body, const PxVec3 &pos) {
-                          if (!pos.isFinite()) {
-                              return;
-                          }
                           PxTransform pose = body.getCMassLocalPose();
                           pose.p = pos;
                           body.setCMassLocalPose(pose);
                       }))                                                                    // ✅
             .function("setInertiaTensorRotation", optional_override([](PxRigidBody &body, const PxQuat &rotation) {
-                          if (!rotation.isUnit()) {
-                              return;
-                          }
                           PxTransform pose = body.getCMassLocalPose();
                           pose.q = rotation;
                           body.setCMassLocalPose(pose);
                       }))
             .function("getCMassLocalPose", &PxRigidBody::getCMassLocalPose)                  // ✅
-            .function("setMassSpaceInertiaTensor", optional_override([](PxRigidBody &body, const PxVec3 &inertia) {
-                          if (inertia.isFinite() && inertia.x >= 0.0f && inertia.y >= 0.0f && inertia.z >= 0.0f) {
-                              body.setMassSpaceInertiaTensor(inertia);
-                          }
-                      }))  // ✅
+            .function("setMassSpaceInertiaTensor", &PxRigidBody::setMassSpaceInertiaTensor)  // ✅
             .function("getMassSpaceInertiaTensor", &PxRigidBody::getMassSpaceInertiaTensor)  // ✅
             .function("addTorque", optional_override([](PxRigidBody &body, PxReal x, PxReal y, PxReal z, PxForceMode::Enum mode) {
                           body.addTorque(PxVec3(x, y, z), mode, true);
