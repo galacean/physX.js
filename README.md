@@ -24,10 +24,21 @@ BUILD_DEBUG=1 ./build.sh
 ```
 
 Build outputs:
-- `physx.release.js` / `physx.release.wasm` — standard release build
-- `physx.release.simd.js` / `physx.release.simd.wasm` — SIMD-optimized release build
-- `physx.debug.js` / `physx.debug.wasm` — debug build with PVD support (requires `BUILD_DEBUG=1`)
-- `physx.debug.simd.js` / `physx.debug.simd.wasm` — SIMD debug build (requires `BUILD_DEBUG=1`)
+- `physx.release.{js,mjs,wasm}` — standard release build
+- `physx.release.simd.{js,mjs,wasm}` — SIMD-optimized release build
+- `physx.debug.{js,mjs,wasm}` — debug build with PVD support (requires `BUILD_DEBUG=1`)
+- `physx.debug.simd.{js,mjs,wasm}` — SIMD debug build (requires `BUILD_DEBUG=1`)
+
+For each variant, the classic `.js` loader and the `.mjs` default factory use the same `.wasm` file.
+
+After loading a module, call `createPhysicsRuntime()` to initialize physics, cooking and extensions with the Galacean
+defaults. Each module supports one live Foundation. The factory returns `null` if initialization fails.
+The runtime owns the objects returned by `getPhysics()` and `getCooking()`. Release your scenes, actors and other
+resources first, then call `runtime.delete()` to release the runtime and its dependencies.
+
+Use the Release loaders and WASM paired with the Engine package version. The native cast buffer stores eight Float64
+values per hit in order: collider ID, distance, hit position XYZ and hit normal XYZ. The native scene builder takes
+`getDefaultSceneDesc(scale, events)` and uses a zero-worker dispatcher per scene.
 
 ## Development
 
@@ -45,11 +56,8 @@ outputs in `wasm_build/`.
 
 ## TypeScript Bindings
 
-Oasis use PhysX as the physics backend. If you want to use PhysX in your own project, you can refer
-to [@oasis-engine/physics-physx](https://github.com/oasis-engine/engine/tree/main/packages/physics-physx)
-Our bindings is designed for multi-backend, you can
-refer [interface](https://github.com/oasis-engine/engine/tree/main/packages/design/src/physics)
-and [docs](https://github.com/oasis-engine/engine/wiki/Physical-system-design) to learn more infos.
+Galacean uses these bindings in [@galacean/engine-physics-physx](https://github.com/galacean/engine/tree/dev/2.0/packages/physics-physx).
+The [physics interfaces](https://github.com/galacean/engine/tree/dev/2.0/packages/design/src/physics) describe the backend contract.
 
 ## Detailed explanation
 
@@ -117,7 +125,8 @@ PhysXWebBindings.cmake to generate the equivalent single JS instead. As mentione
 
 [NVIDIA PhysX Visual Debugger(PVD)](https://gameworksdocs.nvidia.com/PhysX/4.1/documentation/physxguide/Manual/VisualDebugger.html)
 can be used to debug the physical scene. For minimizing the size of WASM binary, release target don't provide pvd
-related APIs. So if you want to link PhysX to PVD, **use debug, profile or checked instead**. The last but not least,
+related APIs. The manual initialization and split simulation bindings in the examples below are also reserved for
+PVD-enabled builds. To connect to PVD, **use Debug, Profile or Checked**. The last but not least,
 PVD can only be installed on Windows.
 
 There are three steps to use PVD:

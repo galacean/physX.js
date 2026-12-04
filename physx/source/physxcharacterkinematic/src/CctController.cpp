@@ -128,7 +128,23 @@ void Controller::setUpDirectionInternal(const PxVec3& up)
 	if(mUserParams.mUpDirection==up)
 		return;
 
-	const PxQuat q = PxShortestRotation(PxVec3(1.0f, 0.0f, 0.0f), up);
+	PxQuat q;
+	if(up.x < 0.0f)
+	{
+		// Recover the half-angle cosine from the lateral component near the opposite direction.
+		const PxF64 y = -up.z, z = up.y;
+		const PxF64 perpendicular = PxSqrt(y*y + z*z);
+		if(perpendicular > 0.0)
+		{
+			const PxReal halfSine = PxSqrt((1.0f - up.x)*0.5f);
+			const PxF64 scale = halfSine/perpendicular;
+			q = PxQuat(0.0f, PxReal(y*scale), PxReal(z*scale), PxReal(perpendicular/(2.0f*halfSine)));
+		}
+		else
+			q = PxQuat(0.0f, -1.0f, 0.0f, 0.0f);
+	}
+	else
+		q = PxShortestRotation(PxVec3(1.0f, 0.0f, 0.0f), up);
 
 	mUserParams.mQuatFromUp		= q;
 	mUserParams.mUpDirection	= up;

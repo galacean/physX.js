@@ -714,6 +714,21 @@ PxPhysics& PxGetPhysics()
 	return NpPhysics::getInstance();
 }
 
+void PxMarkSceneFilterPairDirty(PxScene& scene, PxU32 first, PxU32 second)
+{
+	static_cast<NpScene&>(scene).getScene().getScScene().markFilterPairDirty(first, second);
+}
+
+void PxSetSceneContactEventsEnabled(PxScene& scene, bool enabled)
+{
+	static_cast<NpScene&>(scene).getScene().getScScene().setContactEventsEnabled(enabled);
+}
+
+void PxInvalidateSceneQueryStaticTimestamp(PxScene& scene)
+{
+	static_cast<NpScene&>(scene).getSceneQueryManagerFast().get(Sq::PruningIndex::eSTATIC).invalidateTimestamp();
+}
+
 PxPhysics* PxCreateBasePhysics(PxU32 version, PxFoundation& foundation, const PxTolerancesScale& scale, bool trackOutstandingAllocations, PxPvd* pvd)
 {
 	return NpPhysics::createInstance(version, foundation, scale, trackOutstandingAllocations, static_cast<pvdsdk::PsPvd*>(pvd));

@@ -3,7 +3,9 @@
 
 #include <emscripten.h>
 #include <emscripten/bind.h>
+#include <vector>
 
+#include "../BindingHelper.h"
 #include "../SimulationFilterShader.h"
 #include "PxPhysicsAPI.h"
 #include "QueryBinding.h"
@@ -11,64 +13,94 @@
 using namespace physx;
 using namespace emscripten;
 
-struct PxSimulationEventCallbackWrapper : public wrapper<PxSimulationEventCallback> {
-    EMSCRIPTEN_WRAPPER(explicit PxSimulationEventCallbackWrapper)
-
-    void setContactEventEnabled(bool enabled) { contactEventEnabled = enabled; }
-
-    void onConstraintBreak(PxConstraintInfo *, PxU32) override {}
-
-    void onWake(PxActor **, PxU32) override {}
-
-    void onSleep(PxActor **, PxU32) override {}
-
-    void onContact(const PxContactPairHeader &header, const PxContactPair *pairs, PxU32 nbPairs) override {
-        if (!contactEventEnabled || header.flags.isSet(PxContactPairHeaderFlag::eREMOVED_ACTOR_0) ||
-            header.flags.isSet(PxContactPairHeaderFlag::eREMOVED_ACTOR_1)) {
-            return;
+class PxSceneEvents final : public PxSimulationEventCallback {
+public:
+    uintptr_t step(PxScene &scene, PxReal elapsedTime) {
+        events.clear();
+        contacts.clear();
+        if (PxIsFinite(elapsedTime) && elapsedTime > 0.0f) {
+            scene.simulate(elapsedTime, nullptr, nullptr, 0, true);
+            scene.fetchResults(true);
         }
+        if (events.empty()) return 0;
+        header[0] = reinterpret_cast<uintptr_t>(events.data()) / sizeof(PxU32);
+        header[1] = static_cast<PxU32>(events.size());
+        header[2] = reinterpret_cast<uintptr_t>(contacts.data()) / sizeof(float);
+        return reinterpret_cast<uintptr_t>(header);
+    }
 
-        for (PxU32 i = 0; i < nbPairs; i++) {
-            const PxContactPair &cp = pairs[i];
-            if (cp.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_0) ||
-                cp.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_1)) {
-                continue;
-            }
-            contactPoints.resize(cp.contactCount);
-            const PxU32 count = cp.extractContacts(contactPoints.data(), cp.contactCount);
-            contactValues.resize(count * 10);
-            for (PxU32 j = 0; j < count; ++j) {
-                const PxContactPairPoint &point = contactPoints[j];
-                float *out = contactValues.data() + j * 10;
-                out[0] = point.position.x; out[1] = point.position.y; out[2] = point.position.z;
-                out[3] = point.normal.x; out[4] = point.normal.y; out[5] = point.normal.z;
-                out[6] = point.impulse.x; out[7] = point.impulse.y; out[8] = point.impulse.z;
-                out[9] = point.separation;
-            }
-            const PxU32 shape0ID = getUUID(cp.shapes[0]);
-            const PxU32 shape1ID = getUUID(cp.shapes[1]);
-            const val contacts(typed_memory_view(contactValues.size(), contactValues.data()));
-            if (cp.events & (PxPairFlag::eNOTIFY_TOUCH_FOUND | PxPairFlag::eNOTIFY_TOUCH_CCD)) {
-                call<void>("onContactBegin", shape0ID, shape1ID, contacts);
-            } else if (cp.events & PxPairFlag::eNOTIFY_TOUCH_LOST) {
-                call<void>("onContactEnd", shape0ID, shape1ID, contacts);
-            } else if (cp.events & PxPairFlag::eNOTIFY_TOUCH_PERSISTS) {
-                call<void>("onContactPersist", shape0ID, shape1ID, contacts);
+    void releaseMemory() {
+        std::vector<PxU32>().swap(events);
+        std::vector<float>().swap(contacts);
+        std::vector<PxContactPairPoint>().swap(contactPoints);
+    }
+
+    void onConstraintBreak(PxConstraintInfo *constraints, PxU32 count) override {
+        for (PxU32 i = 0; i < count; ++i) {
+            const PxConstraintInfo &info = constraints[i];
+            if (info.type == PxConstraintExtIDs::eJOINT) {
+                const auto *joint = static_cast<const PxJoint *>(info.externalReference);
+                const auto id = static_cast<PxU32>(reinterpret_cast<uintptr_t>(joint->userData));
+                if (id) record(JointBreak, id);
             }
         }
     }
 
-    void onTrigger(PxTriggerPair *pairs, PxU32 count) override {
-        for (PxU32 i = 0; i < count; i++) {
-            const PxTriggerPair &tp = pairs[i];
+    void onWake(PxActor **, PxU32) override {}
+    void onSleep(PxActor **, PxU32) override {}
 
-            if (tp.status & PxPairFlag::eNOTIFY_TOUCH_FOUND) {
-                call<void>("onTriggerBegin", getUUID(tp.triggerShape), getUUID(tp.otherShape));
-            } else if (tp.status & PxPairFlag::eNOTIFY_TOUCH_LOST) {
-                if (!tp.flags.isSet(PxTriggerPairFlag::Enum::eREMOVED_SHAPE_OTHER) &&
-                    !tp.flags.isSet(PxTriggerPairFlag::Enum::eREMOVED_SHAPE_TRIGGER)) {
-                    call<void>("onTriggerEnd", getUUID(tp.triggerShape), getUUID(tp.otherShape));
+    void onContact(const PxContactPairHeader &header, const PxContactPair *pairs, PxU32 nbPairs) override {
+        if (header.flags.isSet(PxContactPairHeaderFlag::eREMOVED_ACTOR_0) ||
+            header.flags.isSet(PxContactPairHeaderFlag::eREMOVED_ACTOR_1)) {
+            return;
+        }
+
+        for (PxU32 i = 0; i < nbPairs; ++i) {
+            const PxContactPair &pair = pairs[i];
+            if (pair.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_0) ||
+                pair.flags.isSet(PxContactPairFlag::eREMOVED_SHAPE_1) || !pair.shapes[0] || !pair.shapes[1]) {
+                continue;
+            }
+
+            const PxU32 offset = static_cast<PxU32>(contacts.size());
+            PxU32 count = 0;
+            if (pair.contactCount) {
+                contactPoints.resize(pair.contactCount);
+                count = pair.extractContacts(contactPoints.data(), pair.contactCount);
+                for (PxU32 j = 0; j < count; ++j) {
+                    const PxContactPairPoint &point = contactPoints[j];
+                    contacts.insert(contacts.end(), {
+                        point.position.x, point.position.y, point.position.z,
+                        point.normal.x, point.normal.y, point.normal.z,
+                        point.impulse.x, point.impulse.y, point.impulse.z, point.separation
+                    });
                 }
+            }
+
+            const PxU32 first = getUUID(pair.shapes[0]);
+            const PxU32 second = getUUID(pair.shapes[1]);
+            const bool found = pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_FOUND);
+            const bool persists = pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_PERSISTS);
+            const bool lost = pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_LOST);
+            const bool retouch = !found && !persists && !lost && pair.events.isSet(PxPairFlag::eNOTIFY_TOUCH_CCD);
+            if (found || retouch) record(ContactBegin, first, second, count, offset);
+            if (persists) record(ContactPersist, first, second, count, offset);
+            if (lost) record(ContactEnd, first, second, count, offset);
+        }
+    }
+
+    void onTrigger(PxTriggerPair *pairs, PxU32 count) override {
+        for (PxU32 i = 0; i < count; ++i) {
+            const PxTriggerPair &pair = pairs[i];
+            if (pair.flags.isSet(PxTriggerPairFlag::eREMOVED_SHAPE_OTHER) ||
+                pair.flags.isSet(PxTriggerPairFlag::eREMOVED_SHAPE_TRIGGER) || !pair.triggerShape || !pair.otherShape) {
+                continue;
+            }
+
+            if (pair.status & PxPairFlag::eNOTIFY_TOUCH_FOUND) {
+                record(TriggerBegin, getUUID(pair.triggerShape), getUUID(pair.otherShape));
+            } else if (pair.status & PxPairFlag::eNOTIFY_TOUCH_LOST) {
+                record(TriggerEnd, getUUID(pair.triggerShape), getUUID(pair.otherShape));
             }
         }
     }
@@ -76,51 +108,110 @@ struct PxSimulationEventCallbackWrapper : public wrapper<PxSimulationEventCallba
     void onAdvance(const PxRigidBody *const *, const PxTransform *, const PxU32) override {}
 
 private:
-    bool contactEventEnabled = true;
+    // Keep the event tags in sync with SceneEventType in PhysXPhysicsScene.
+    enum Kind : PxU32 {
+        ContactBegin, ContactPersist, ContactEnd, TriggerBegin, TriggerEnd, JointBreak = 7
+    };
+
+    void record(Kind kind, PxU32 first, PxU32 second = 0, PxU32 count = 0, PxU32 offset = 0) {
+        events.insert(events.end(), {kind, first, second, count, offset});
+    }
+
+    PxU32 header[3];
+    std::vector<PxU32> events;
+    std::vector<float> contacts;
     std::vector<PxContactPairPoint> contactPoints;
-    std::vector<float> contactValues;
 };
 
-void setContactEventEnabled(PxSimulationEventCallback *callback, bool enabled) {
-    static_cast<PxSimulationEventCallbackWrapper *>(callback)->setContactEventEnabled(enabled);
+inline void releaseScene(PxScene &scene) {
+    auto *dispatcher = static_cast<PxDefaultCpuDispatcher *>(scene.getCpuDispatcher());
+    scene.release();
+    dispatcher->release();
 }
 
-PxSceneDesc *getDefaultSceneDesc(PxTolerancesScale &scale, int numThreads, PxSimulationEventCallback *callback) {
+inline void releasePhysics(PxPhysics &physics) {
+    PxScene *scene;
+    while (physics.getScenes(&scene, 1)) releaseScene(*scene);
+    physics.release();
+}
+
+inline PxScene *createScene(PxPhysics &physics, const PxSceneDesc &desc) {
+    PxSceneDesc settings = desc;
+    auto *dispatcher = PxDefaultCpuDispatcherCreate(0);
+    if (!dispatcher) return nullptr;
+    settings.cpuDispatcher = dispatcher;
+    PxScene *scene = settings.isValid() ? physics.createScene(settings) : nullptr;
+    if (!scene) dispatcher->release();
+    return scene;
+}
+
+PxSceneDesc *getDefaultSceneDesc(const PxTolerancesScale &scale, PxSceneEvents *events) {
     auto *sceneDesc = new PxSceneDesc(scale);
     sceneDesc->gravity = PxVec3(0.0f, -9.81f, 0.0f);
-    sceneDesc->cpuDispatcher = PxDefaultCpuDispatcherCreate(numThreads);
     sceneDesc->filterShader = physx::simulationFilterShader;
-    sceneDesc->simulationEventCallback = callback;
-    sceneDesc->kineKineFilteringMode = PxPairFilteringMode::eKEEP;
-    sceneDesc->staticKineFilteringMode = PxPairFilteringMode::eKEEP;
+    sceneDesc->simulationEventCallback = events;
     sceneDesc->flags |= PxSceneFlag::eENABLE_CCD;
     return sceneDesc;
 }
 
+class SceneBodyPoses {
+public:
+    void setActor(PxU32 index, PxRigidDynamic *actor) {
+        if (!actor) {
+            actors.pop_back();
+        } else if (index == actors.size()) {
+            actors.push_back(actor);
+        } else {
+            actors[index] = actor;
+        }
+    }
+
+    uintptr_t read(PxU32 first) {
+        constexpr PxU32 stride = 8;
+        poses.resize(actors.size() * stride);
+        for (size_t i = first; i < actors.size(); ++i) {
+            const PxRigidDynamic &actor = *actors[i];
+            const PxTransform pose = actor.getGlobalPose();
+            float *out = poses.data() + i * stride;
+            out[0] = pose.p.x;
+            out[1] = pose.p.y;
+            out[2] = pose.p.z;
+            out[3] = pose.q.x;
+            out[4] = pose.q.y;
+            out[5] = pose.q.z;
+            out[6] = pose.q.w;
+            out[7] = actor.isSleeping() ? 1.0f : 0.0f;
+        }
+        // JavaScript reads the current HEAPF32 rather than allocating a view per step.
+        return reinterpret_cast<uintptr_t>(poses.data());
+    }
+
+private:
+    std::vector<PxRigidDynamic *> actors;
+    std::vector<float> poses;
+};
+
 EMSCRIPTEN_BINDINGS(physx_scene) {
+    class_<SceneBodyPoses>("SceneBodyPoses")
+            .constructor<>()
+            .function("setActor", &SceneBodyPoses::setActor, allow_raw_pointers())
+            .function("read", &SceneBodyPoses::read);
+
     function("getDefaultSceneDesc", &getDefaultSceneDesc, allow_raw_pointers()); // ✅
-    function("setContactEventEnabled", &setContactEventEnabled, allow_raw_pointers());
     // function("PxDefaultSimulationFilterShader", &PxDefaultSimulationFilterShader, allow_raw_pointers());
 
-    function("getGroupCollisionFlag", &physx::getGroupCollisionFlag);
-    function("setGroupCollisionFlag", &physx::setGroupCollisionFlag);
-    function("getGroup", &physx::getGroup, allow_raw_pointers());
     function("setGroup", &physx::setGroup, allow_raw_pointers());
 
-    // GroupsMask filter
-    // function("getGroupsMask", &physx::getGroupsMask, allow_raw_pointers());
-    // function("setGroupsMask", &physx::setGroupsMask, allow_raw_pointers());
-    // function("getFilterOps", &physx::getFilterOps);
-    // function("setFilterOps", &physx::setFilterOps);
-    // function("getFilterBool", &physx::getFilterBool);
-    // function("setFilterBool", &physx::setFilterBool);
-    // function("getFilterConstants", &physx::getFilterConstants);
-    // function("setFilterConstants", &physx::setFilterConstants);
+    class_<PxSceneEvents>("PxSceneEvents")
+            .constructor<>()
+            .function("step", &PxSceneEvents::step)
+            .function("releaseMemory", &PxSceneEvents::releaseMemory);
 
-    class_<PxSimulationEventCallback>("PxSimulationEventCallback")
-            .allow_subclass<PxSimulationEventCallbackWrapper>("PxSimulationEventCallbackWrapper"); // ✅
-
-    class_<PxSceneDesc>("PxSceneDesc").constructor<PxTolerancesScale>().property("gravity", &PxSceneDesc::gravity); // ✅
+    class_<PxSceneDesc>("PxSceneDesc")
+#if PX_SUPPORT_PVD
+            .constructor<PxTolerancesScale>()
+#endif
+            ;
 
     // class_<PxSceneFlags>("PxSceneFlags");
     // enum_<PxSceneFlag::Enum>("PxSceneFlag")
@@ -140,6 +231,9 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
 
     /** PhysXPhysicsManager ✅ */
     class_<PxScene>("PxScene")
+            .function("setContactEventEnabled", &PxSetSceneContactEventsEnabled)
+            .function("getGroupCollisionFlag", &physx::getGroupCollisionFlag)
+            .function("setGroupCollisionFlag", &physx::setGroupCollisionFlag)
             .function("setGravity", &PxScene::setGravity)  // ✅
             // .function("getGravity", &PxScene::getGravity)
             .function("addActor", &PxScene::addActor, allow_raw_pointers())        // ✅
@@ -151,6 +245,7 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
             //           optional_override([](PxScene &scene, PxReal elapsedTime) { scene.collide(elapsedTime); }))
             // .function("fetchCollision", &PxScene::fetchCollision)
             // .function("advance", optional_override([](PxScene &scene) { scene.advance(); }))
+#if PX_SUPPORT_PVD
             .function("fetchResults", optional_override([](PxScene &scene, bool block) {
                           // fetchResults uses an out pointer
                           // which embind can't represent
@@ -159,18 +254,25 @@ EMSCRIPTEN_BINDINGS(physx_scene) {
                           return fetched;
                       }))  // ✅
             .function("simulate", optional_override([](PxScene &scene, PxReal elapsedTime, bool controlSimulation) {
-                          scene.simulate(elapsedTime, nullptr, nullptr, 0, controlSimulation);
+                          if (PxIsFinite(elapsedTime) && elapsedTime > 0.0f) {
+                              scene.simulate(elapsedTime, nullptr, nullptr, 0, controlSimulation);
+                          }
                       }))  // ✅
+#endif
             .function("createControllerManager",
                       optional_override([](PxScene &scene) { return PxCreateControllerManager(scene); }),
                       allow_raw_pointers())  // ✅
-            .function("release", &PxScene::release); // ✅
+            .function("release", &releaseScene); // ✅
     class_<PxSceneQueries>("PxSceneQueries")
             .constructor(optional_override([](PxScene *scene) { return new PxSceneQueries(scene); }), allow_raw_pointers())
             .function("raycast", &PxSceneQueries::raycast)
             .function("raycastAll", &PxSceneQueries::raycastAll)
-            .function("sweep", &PxSceneQueries::sweep)
-            .function("overlap", &PxSceneQueries::overlap);
+            .function("boxCast", &PxSceneQueries::boxCast)
+            .function("sphereCast", &PxSceneQueries::sphereCast)
+            .function("capsuleCast", &PxSceneQueries::capsuleCast)
+            .function("overlapBox", &PxSceneQueries::overlapBox)
+            .function("overlapSphere", &PxSceneQueries::overlapSphere)
+            .function("overlapCapsule", &PxSceneQueries::overlapCapsule);
 }
 
 namespace emscripten {

@@ -1,10 +1,9 @@
 
 #include <emscripten.h>
 #include <emscripten/bind.h>
-#include <PsSocket.h>
+#include <memory>
 
-#include <chrono>
-
+#include "BindingHelper.h"
 #include "binding/ActorBinding.h"
 #include "binding/ControllerBinding.h"
 #include "binding/CookingBinding.h"
@@ -18,99 +17,115 @@
 using namespace physx;
 using namespace emscripten;
 
+template <auto Create>
+static auto createJoint(PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &position0, const PxQuat &rotation0,
+                        PxRigidActor *actor1, const PxVec3 &position1, const PxQuat &rotation1)
+    -> decltype(Create(physics, actor0, PxTransform(position0, rotation0), actor1, PxTransform(position1, rotation1))) {
+    return Create(physics, actor0, PxTransform(position0, rotation0), actor1, PxTransform(position1, rotation1));
+}
+
+class PhysicsRuntime {
+public:
+    static PhysicsRuntime *create() {
+        auto runtime = std::make_unique<PhysicsRuntime>();
+        runtime->foundation = PxCreateFoundation(PX_PHYSICS_VERSION, runtime->allocator, runtime->errors);
+        if (!runtime->foundation) return nullptr;
+
+        const PxTolerancesScale scale;
+        runtime->physics = PxCreateBasePhysics(PX_PHYSICS_VERSION, *runtime->foundation, scale, false, nullptr);
+        if (!runtime->physics) return nullptr;
+        PxInitExtensions(*runtime->physics, nullptr);
+
+        PxCookingParams params(scale);
+        params.meshPreprocessParams = PxMeshPreprocessingFlag::eWELD_VERTICES;
+        params.meshWeldTolerance = 0.001f;
+#ifdef __wasm_simd128__
+        params.midphaseDesc.setToDefault(PxMeshMidPhase::eBVH34);
+#endif
+        runtime->cooking = PxCreateCooking(PX_PHYSICS_VERSION, *runtime->foundation, params);
+        if (!runtime->cooking) return nullptr;
+        return runtime.release();
+    }
+
+    ~PhysicsRuntime() {
+        if (cooking) cooking->release();
+        if (physics) {
+            PxCloseExtensions();
+            releasePhysics(*physics);
+        }
+        if (foundation) foundation->release();
+    }
+
+    PxPhysics *getPhysics() const { return physics; }
+    PxCooking *getCooking() const { return cooking; }
+
+private:
+    PxDefaultAllocator allocator;
+    PxDefaultErrorCallback errors;
+    PxFoundation *foundation = nullptr;
+    PxPhysics *physics = nullptr;
+    PxCooking *cooking = nullptr;
+};
+
 //----------------------------------------------------------------------------------------------------------------------
 EMSCRIPTEN_BINDINGS(physx) {
+#if PX_SUPPORT_PVD
     constant("PX_PHYSICS_VERSION", PX_PHYSICS_VERSION);
 
-    class_<PxPvd>("PxPvd")
-#if PX_SUPPORT_PVD
-            .function("connect", &PxPvd::connect)
-#endif
-            ;
-
-    // Global functions
-    // These are generally system/scene level initialization
+    class_<PxPvd>("PxPvd").function("connect", &PxPvd::connect);
     function("PxCreateFoundation", &PxCreateFoundation, allow_raw_pointers());
     function("PxInitExtensions", &PxInitExtensions, allow_raw_pointers());
-    function("PxCloseExtensions", &PxCloseExtensions, allow_raw_pointers());
-    function("PxDefaultCpuDispatcherCreate", &PxDefaultCpuDispatcherCreate, allow_raw_pointers());
+    function("PxCloseExtensions", &PxCloseExtensions);
     function("PxCreatePhysics", &PxCreateBasePhysics, allow_raw_pointers());
 
     class_<PxAllocatorCallback>("PxAllocatorCallback");
     class_<PxDefaultAllocator, base<PxAllocatorCallback>>("PxDefaultAllocator").constructor<>();
+    class_<PxErrorCallback>("PxErrorCallback");
+    class_<PxDefaultErrorCallback, base<PxErrorCallback>>("PxDefaultErrorCallback").constructor<>();
+    class_<PxFoundation>("PxFoundation").function("release", &PxFoundation::release);
+#endif
+
+    function("createPhysicsRuntime", &PhysicsRuntime::create, return_value_policy::take_ownership());
+    class_<PhysicsRuntime>("PhysicsRuntime")
+            .function("getPhysics", &PhysicsRuntime::getPhysics, return_value_policy::reference())
+            .function("getCooking", &PhysicsRuntime::getCooking, return_value_policy::reference());
+
     class_<PxTolerancesScale>("PxTolerancesScale")
+#if PX_SUPPORT_PVD
             .constructor<>()
             .property("speed", &PxTolerancesScale::speed)
-            .property("length", &PxTolerancesScale::length);
-
-    class_<PxFoundation>("PxFoundation").function("release", &PxFoundation::release);
+            .property("length", &PxTolerancesScale::length)
+#endif
+            ;
 
     /** PhysXPhysics ✅ */
     class_<PxPhysics>("PxPhysics")
-            .function("release", &PxPhysics::release)
+#if PX_SUPPORT_PVD
+            .function("release", &releasePhysics)
+#endif
             .function("getTolerancesScale", &PxPhysics::getTolerancesScale)
-            .function("createScene", &PxPhysics::createScene, allow_raw_pointers())
-            .function("createShape",
-                      select_overload<PxShape *(const PxGeometry &, const PxMaterial &, bool, PxShapeFlags)>(
-                              &PxPhysics::createShape),
-                      allow_raw_pointers())
+            .function("createScene", &createScene, allow_raw_pointers())
+            .function("createExclusiveShape", optional_override([](PxPhysics &physics, const PxGeometry &geometry,
+                                                                  const PxMaterial &material) {
+                return physics.createShape(geometry, material, true,
+                                           PxShapeFlag::eSIMULATION_SHAPE | PxShapeFlag::eSCENE_QUERY_SHAPE);
+            }), allow_raw_pointers())
             .function("createMaterial", &PxPhysics::createMaterial, allow_raw_pointers())
-            .function("createRigidDynamic", &PxPhysics::createRigidDynamic, allow_raw_pointers())
-            .function("createRigidStatic", &PxPhysics::createRigidStatic, allow_raw_pointers())
-            .function("createFixedJoint",
-                      optional_override([](PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &localPosition0,
-                                           const PxQuat &localRotation0, PxRigidActor *actor1,
-                                           const PxVec3 &localPosition1, const PxQuat &localRotation1) {
-                          return PxFixedJointCreate(physics, actor0, PxTransform(localPosition0, localRotation0),
-                                                    actor1, PxTransform(localPosition1, localRotation1));
-                      }),
-                      allow_raw_pointers())  // ✅
-            .function("createRevoluteJoint",
-                      optional_override([](PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &localPosition0,
-                                           const PxQuat &localRotation0, PxRigidActor *actor1,
-                                           const PxVec3 &localPosition1, const PxQuat &localRotation1) {
-                          return PxRevoluteJointCreate(physics, actor0, PxTransform(localPosition0, localRotation0),
-                                                       actor1, PxTransform(localPosition1, localRotation1));
-                      }),
-                      allow_raw_pointers())  // ✅
-            .function("createDistanceJoint",
-                      optional_override([](PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &localPosition0,
-                                           const PxQuat &localRotation0, PxRigidActor *actor1,
-                                           const PxVec3 &localPosition1, const PxQuat &localRotation1) {
-                          return PxDistanceJointCreate(physics, actor0, PxTransform(localPosition0, localRotation0),
-                                                       actor1, PxTransform(localPosition1, localRotation1));
-                      }),
-                      allow_raw_pointers())  // ✅
-            .function("createPrismaticJoint",
-                      optional_override([](PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &localPosition0,
-                                           const PxQuat &localRotation0, PxRigidActor *actor1,
-                                           const PxVec3 &localPosition1, const PxQuat &localRotation1) {
-                          return PxPrismaticJointCreate(physics, actor0, PxTransform(localPosition0, localRotation0),
-                                                        actor1, PxTransform(localPosition1, localRotation1));
-                      }),
-                      allow_raw_pointers())  // ✅
-            .function("createD6Joint",
-                      optional_override([](PxPhysics &physics, PxRigidActor *actor0, const PxVec3 &localPosition0,
-                                           const PxQuat &localRotation0, PxRigidActor *actor1,
-                                           const PxVec3 &localPosition1, const PxQuat &localRotation1) {
-                          return PxD6JointCreate(physics, actor0, PxTransform(localPosition0, localRotation0), actor1,
-                                                 PxTransform(localPosition1, localRotation1));
-                      }),
-                      allow_raw_pointers());  // ✅
+            .function("createRigidDynamic", optional_override([](PxPhysics &physics, PxReal x, PxReal y, PxReal z,
+                      double qx, double qy, double qz, double qw) {
+                          const PxQuat rotation = webRotation<true>(qx, qy, qz, qw);
+                          return physics.createRigidDynamic(PxTransform(PxVec3(x, y, z), rotation));
+                      }), allow_raw_pointers())
+            .function("createRigidStatic", optional_override([](PxPhysics &physics, PxReal x, PxReal y, PxReal z,
+                      double qx, double qy, double qz, double qw) {
+                          const PxQuat rotation = webRotation<true>(qx, qy, qz, qw);
+                          return physics.createRigidStatic(PxTransform(PxVec3(x, y, z), rotation));
+                      }), allow_raw_pointers())
+            .function("createFixedJoint", &createJoint<PxFixedJointCreate>, allow_raw_pointers())
+            .function("createRevoluteJoint", &createJoint<PxRevoluteJointCreate>, allow_raw_pointers())
+            .function("createDistanceJoint", &createJoint<PxDistanceJointCreate>, allow_raw_pointers());
 
-    class_<PxErrorCallback>("PxErrorCallback");
-    class_<PxDefaultErrorCallback, base<PxErrorCallback>>("PxDefaultErrorCallback").constructor<>();
-
-    class_<PxCpuDispatcher>("PxCpuDispatcher");
     class_<PxBVHStructure>("PxBVHStructure");
-    class_<PxBaseTask>("PxBaseTask");
-    class_<PxDefaultCpuDispatcher, base<PxCpuDispatcher>>("PxDefaultCpuDispatcher");
-
-    class_<PxFilterData>("PxFilterData");
-    class_<PxPairFlags>("PxPairFlags");
-    class_<PxFilterFlags>("PxFilterFlags");
-    enum_<PxPairFlag::Enum>("PxPairFlag");
-    enum_<PxFilterFlag::Enum>("PxFilterFlag");
 }
 
 namespace emscripten {

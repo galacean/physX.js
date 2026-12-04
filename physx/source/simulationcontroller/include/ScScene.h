@@ -466,6 +466,7 @@ namespace Sc
 
 					void						notifyInteractionActivated(Interaction* interaction);
 					void						notifyInteractionDeactivated(Interaction* interaction);
+					void						markFilterPairDirty(PxU32 first, PxU32 second);
 
 	// for pool management of interaction arrays, a major cause of dynamic allocation
 					void**						allocatePointerBlock(PxU32 size);
@@ -597,6 +598,8 @@ namespace Sc
 		PX_FORCE_INLINE bool						getStabilizationEnabled()				const	{ return mEnableStabilization; }
 
 		PX_FORCE_INLINE void						setPostSolverVelocityNeeded()					{ mContactReportsNeedPostSolverVelocity = true; }
+		PX_FORCE_INLINE bool						getContactEventsEnabled() const			{ return mContactEventsEnabled; }
+		PX_FORCE_INLINE void						setContactEventsEnabled(bool enabled)	{ mContactEventsEnabled = enabled; }
 
 									ObjectIDTracker&	getConstraintIDTracker() { return *mConstraintIDTracker; }
 
@@ -971,6 +974,7 @@ namespace Sc
 					PxCudaContextManager*													mCudaContextManager;
 
 					bool																	mContactReportsNeedPostSolverVelocity;
+					bool																	mContactEventsEnabled;
 					bool																	mUseGpuRigidBodies;
 
 					SimulationStage::Enum													mSimulationStage;

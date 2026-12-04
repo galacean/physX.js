@@ -631,6 +631,7 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 	mCollideStep					(contextID, this, "ScScene.collideStep"),	
 	mTaskPool						(16384),
 	mContactReportsNeedPostSolverVelocity(false),
+	mContactEventsEnabled			(true),
 	mUseGpuRigidBodies				(false),
 	mSimulationStage				(SimulationStage::eCOMPLETE),
 	mTmpConstraintGroupRootBuffer	(NULL),
@@ -1324,6 +1325,32 @@ void Sc::Scene::notifyInteractionDeactivated(Interaction* interaction)
 	if (mActiveInteractionCount[type] > 1)
 		swapInteractionArrayIndices(mActiveInteractionCount[type]-1, interaction->getInteractionId(), type);
 	mActiveInteractionCount[type]--;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void Sc::Scene::markFilterPairDirty(PxU32 first, PxU32 second)
+{
+	static const InteractionType::Enum types[3] = {
+		InteractionType::eOVERLAP,
+		InteractionType::eTRIGGER,
+		InteractionType::eMARKER
+	};
+	for(PxU32 t = 0; t < 3; ++t)
+	{
+		Interaction* const* interactions = mInteractions[types[t]].begin();
+		const PxU32 count = mInteractions[types[t]].size();
+		for(PxU32 i = 0; i < count; ++i)
+		{
+			ElementSimInteraction* pair = static_cast<ElementSimInteraction*>(interactions[i]);
+			if(!pair->readInteractionFlag(InteractionFlag::eFILTERABLE))
+				continue;
+			const PxFilterData a = static_cast<const ShapeSim&>(pair->getElement0()).getCore().getSimulationFilterData();
+			const PxFilterData b = static_cast<const ShapeSim&>(pair->getElement1()).getCore().getSimulationFilterData();
+			if((a.word0 == first && b.word0 == second) || (a.word0 == second && b.word0 == first))
+				pair->setDirty(InteractionDirtyFlag::eFILTER_STATE);
+		}
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
