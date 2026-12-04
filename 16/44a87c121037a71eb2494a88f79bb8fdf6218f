@@ -1,0 +1,14 @@
+physx/source/physxwebbindings/src/binding/ActorBinding.h
+  h_dd004f51a3e5ec 144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1644a87c121037a71eb2494a88f79bb8fdf6218f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
