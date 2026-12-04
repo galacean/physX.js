@@ -1,0 +1,26 @@
+physx/source/simulationcontroller/src/ScShapeInteraction.cpp
+  s_a20fbf413cca3c::t_ffc1a5a5c860ce 798
+physx/source/physxwebbindings/src/binding/MathBinding.h
+  s_a20fbf413cca3c::t_ffc1a5a5c860ce 13
+physx/source/simulationcontroller/src/ScScene.cpp
+  s_a20fbf413cca3c::t_ffc1a5a5c860ce 1515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0c37023f6502ccb0e8940cfdc9b2cd3af372610d",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ffc1a5a5c860ce": 121
+  }
+}
