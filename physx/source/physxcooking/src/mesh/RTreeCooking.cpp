@@ -34,9 +34,8 @@
 #include "CmPhysXCommon.h"
 #include "PsSort.h"
 #include "PsMathUtils.h"
-#include "PsAllocator.h"
+#include "PsArray.h"
 #include "PsVecMath.h"
-#include "PsInlineArray.h"
 #include "GuRTree.h"
 #include "RTreeCooking.h"
 #include "QuickSelect.h"
@@ -330,7 +329,6 @@ struct SortBoundsPredicate
 struct Interval
 {
 	PxU32 start, count;
-	Interval(PxU32 s, PxU32 c) : start(s), count(c) {}
 };
 
 // SAH function - returns surface area for given AABB extents
@@ -341,38 +339,26 @@ static PX_FORCE_INLINE void PxSAH(const Vec3VArg v, PxF32& sah)
 
 struct SubSortSAH
 {
-	PxU32* PX_RESTRICT permuteStart, *PX_RESTRICT tempPermute;
+	PxU32* PX_RESTRICT permuteStart;
 	const PxBounds3V* PX_RESTRICT allBounds;
-	PxF32* PX_RESTRICT metricL;
-	PxF32* PX_RESTRICT metricR;
-	const PxU32* PX_RESTRICT xOrder, *PX_RESTRICT yOrder, *PX_RESTRICT zOrder;
-	const PxU32* PX_RESTRICT xRanks, *PX_RESTRICT yRanks, *PX_RESTRICT zRanks;
-	PxU32* PX_RESTRICT tempRanks;
-	PxU32 nbTotalBounds;
+	Array<PxU32> orders[3];
+	Array<PxU8> goesLeft;
+	Array<PxF32> rightArea;
 	PxU32 iTradeOff;
 
-	// precompute various values used during sort
-	SubSortSAH(
-		PxU32* permute, const PxBounds3V* allBounds_, PxU32 numBounds,
-		const PxU32* xOrder_, const PxU32* yOrder_, const PxU32* zOrder_,
-		const PxU32* xRanks_, const PxU32* yRanks_, const PxU32* zRanks_, PxReal sizePerfTradeOff01)
-			: permuteStart(permute), allBounds(allBounds_),
-			xOrder(xOrder_), yOrder(yOrder_), zOrder(zOrder_),
-			xRanks(xRanks_), yRanks(yRanks_), zRanks(zRanks_), nbTotalBounds(numBounds)
+	SubSortSAH(PxU32* permute, const PxBounds3V* bounds, PxU32 numBounds, PxReal sizePerfTradeOff01)
+		: permuteStart(permute), allBounds(bounds)
 	{
-		metricL = reinterpret_cast<PxF32*>(PX_ALLOC(sizeof(PxF32)*numBounds, PX_DEBUG_EXP("metricL")));
-		metricR = reinterpret_cast<PxF32*>(PX_ALLOC(sizeof(PxF32)*numBounds, PX_DEBUG_EXP("metricR")));
-		tempPermute = reinterpret_cast<PxU32*>(PX_ALLOC(sizeof(PxU32)*(numBounds*2+1), PX_DEBUG_EXP("tempPermute")));
-		tempRanks = reinterpret_cast<PxU32*>(PX_ALLOC(sizeof(PxU32)*numBounds, PX_DEBUG_EXP("tempRanks")));
+		goesLeft.resizeUninitialized(numBounds);
+		rightArea.resizeUninitialized(numBounds);
+		for(PxU32 axis = 0; axis < 3; ++axis)
+		{
+			orders[axis].resizeUninitialized(numBounds);
+			PxU32* order = orders[axis].begin();
+			PxMemCopy(order, permute, numBounds * sizeof(PxU32));
+			Ps::sort(order, numBounds, SortBoundsPredicate(axis, allBounds));
+		}
 		iTradeOff = PxMin<PxU32>( PxU32(PxMax<PxReal>(0.0f, sizePerfTradeOff01)*NTRADEOFF), NTRADEOFF-1 );
-	}
-
-	~SubSortSAH() // release temporarily used memory
-	{
-		PX_FREE_AND_RESET(metricL);
-		PX_FREE_AND_RESET(metricR);
-		PX_FREE_AND_RESET(tempPermute);
-		PX_FREE_AND_RESET(tempRanks);
 	}
 
 	////////////////////////////////////////////////////////////////////
@@ -384,277 +370,158 @@ struct SubSortSAH
 		if(clusterSize == 2)
 			return 1;
 
-		PxI32 minCount = clusterSize >= 4 ? 2 : 1;
-		PxI32 splitStartL = minCount; // range=[startL->endL)
-		PxI32 splitEndL = PxI32(clusterSize-minCount);
-		PxI32 splitStartR = PxI32(clusterSize-splitStartL); // range=(endR<-startR], startR > endR
-		PxI32 splitEndR = PxI32(clusterSize-splitEndL);
-		PX_ASSERT(splitEndL-splitStartL == splitStartR-splitEndR);
-		PX_ASSERT(splitStartL <= splitEndL);
-		PX_ASSERT(splitStartR >= splitEndR);
-		PX_ASSERT(splitEndR >= 1);
-		PX_ASSERT(splitEndL < PxI32(clusterSize));
-
-		// pick the best axis with some splitting metric
-		// axis index is X=0, Y=1, Z=2
-		PxF32 minMetric[3];
-		PxU32 minMetricSplit[3];
-		const PxU32* ranks3[3] = { xRanks, yRanks, zRanks };
-		const PxU32* orders3[3] = { xOrder, yOrder, zOrder };
-		for(PxU32 coordIndex = 0; coordIndex <= 2; coordIndex++)
+		const PxU32 first = clusterSize >= 4 ? 2 : 1;
+		const PxU32 last = clusterSize - first;
+		const PxU32 offset = PxU32(permute - permuteStart);
+		const PxI32 middle = PxI32(clusterSize / 2);
+		PxF32 bestCost = PX_MAX_REAL;
+		PxU32 winIndex = 0, splitPoint = 0;
+		for(PxU32 axis = 0; axis < 3; ++axis)
 		{
-			SortBoundsPredicate sortPredicateLR(coordIndex, allBounds);
-
-			const PxU32* rank = ranks3[coordIndex];
-			const PxU32* order = orders3[coordIndex];
-
-			// build ranks in tempPermute
-			if(clusterSize == nbTotalBounds) // AP: about 4% perf gain from this optimization
+			const PxU32* order = orders[axis].begin() + offset;
+			// The original SAH includes the boundary box in both extents.
+			PxBounds3V right = allBounds[order[clusterSize - 1]];
+			for(PxU32 i = last; i >= first; --i)
 			{
-				// if this is a full cluster sort, we already have it done
-				for(PxU32 i = 0; i < clusterSize; i ++)
-					tempPermute[i] = order[i];
-			} else
-			{
-				// sort the tempRanks
-				for(PxU32 i = 0; i < clusterSize; i ++)
-					tempRanks[i] = rank[permute[i]];
-				Ps::sort(tempRanks, clusterSize);
-				for(PxU32 i = 0; i < clusterSize; i ++) // convert back from ranks to indices
-					tempPermute[i] = order[tempRanks[i]];
+				right.include(allBounds[order[i]]);
+				PxSAH(right.getExtents(), rightArea[i]);
 			}
 
-			// we consider overlapping intervals for minimum sum of metrics
-			// left interval is from splitStartL up to splitEndL
-			// right interval is from splitStartR down to splitEndR
+			PxBounds3V left = allBounds[order[0]];
+			for(PxU32 i = 1; i < first; ++i)
+				left.include(allBounds[order[i]]);
 
-
-			// first compute the array metricL
-			Vec3V boundsLmn = allBounds[tempPermute[0]].mn; // init with 0th bound
-			Vec3V boundsLmx = allBounds[tempPermute[0]].mx; // init with 0th bound
-			PxI32 ii;
-			for(ii = 1; ii < splitStartL; ii++) // sweep right to include all bounds up to splitStartL-1
+			// Prefer a balanced split on ties within an axis, then the first axis.
+			PxF32 axisCost = PX_MAX_REAL;
+			PxU32 axisSplit = 0;
+			for(PxU32 i = first; i <= last; ++i)
 			{
-				boundsLmn = V3Min(boundsLmn, allBounds[tempPermute[ii]].mn);
-				boundsLmx = V3Max(boundsLmx, allBounds[tempPermute[ii]].mx);
-			}
-
-			PxU32 countL0 = 0;
-			for(ii = splitStartL; ii <= splitEndL; ii++) // compute metric for inclusive bounds from splitStartL to splitEndL
-			{
-				boundsLmn = V3Min(boundsLmn, allBounds[tempPermute[ii]].mn);
-				boundsLmx = V3Max(boundsLmx, allBounds[tempPermute[ii]].mx);
-				PxSAH(V3Sub(boundsLmx, boundsLmn), metricL[countL0++]);
-			}
-			// now we have metricL
-
-			// now compute the array metricR
-			Vec3V boundsRmn = allBounds[tempPermute[clusterSize-1]].mn; // init with last bound
-			Vec3V boundsRmx = allBounds[tempPermute[clusterSize-1]].mx; // init with last bound
-			for(ii = PxI32(clusterSize-2); ii > splitStartR; ii--) // include bounds to the left of splitEndR down to splitStartR
-			{
-				boundsRmn = V3Min(boundsRmn, allBounds[tempPermute[ii]].mn);
-				boundsRmx = V3Max(boundsRmx, allBounds[tempPermute[ii]].mx);
-			}
-
-			PxU32 countR0 = 0;
-			for(ii = splitStartR; ii >= splitEndR; ii--) // continue sweeping left, including bounds and recomputing the metric
-			{
-				boundsRmn = V3Min(boundsRmn, allBounds[tempPermute[ii]].mn);
-				boundsRmx = V3Max(boundsRmx, allBounds[tempPermute[ii]].mx);
-				PxSAH(V3Sub(boundsRmx, boundsRmn), metricR[countR0++]);
-			}
-
-			PX_ASSERT((countL0 == countR0) && (countL0 == PxU32(splitEndL-splitStartL+1)));
-
-			// now iterate over splitRange and compute the minimum sum of SAHLeft*countLeft + SAHRight*countRight
-			PxU32 minMetricSplitPosition = 0;
-			PxF32 minMetricLocal = PX_MAX_REAL;
-			const PxI32 hsI32 = PxI32(clusterSize/2);
-			const PxI32 splitRange = (splitEndL-splitStartL+1);
-			for(ii = 0; ii < splitRange; ii++)
-			{
-				PxF32 countL = PxF32(ii+minCount); // need to add minCount since ii iterates over splitRange
-				PxF32 countR = PxF32(splitRange-ii-1+minCount);
-				PX_ASSERT(PxU32(countL + countR) == clusterSize);
-
-				const PxF32 metric = (countL*metricL[ii] + countR*metricR[splitRange-ii-1]);
-				const PxU32 splitPos = PxU32(ii+splitStartL);
-				if(metric < minMetricLocal || 
-					(metric <= minMetricLocal && // same metric but more even split
-						PxAbs(PxI32(splitPos)-hsI32) < PxAbs(PxI32(minMetricSplitPosition)-hsI32)))
+				left.include(allBounds[order[i]]);
+				PxF32 leftArea;
+				PxSAH(left.getExtents(), leftArea);
+				const PxF32 cost = PxF32(i) * leftArea + PxF32(clusterSize - i) * rightArea[i];
+				if(cost < axisCost || (cost == axisCost && PxAbs(PxI32(i) - middle) < PxAbs(PxI32(axisSplit) - middle)))
 				{
-					minMetricLocal = metric;
-					minMetricSplitPosition = splitPos;
+					axisCost = cost;
+					axisSplit = i;
 				}
 			}
-
-			minMetric[coordIndex] = minMetricLocal;
-			minMetricSplit[coordIndex] = minMetricSplitPosition;
-
-			// sum of axis lengths for both left and right AABBs
+			if(axis == 0 || axisCost < bestCost)
+			{
+				bestCost = axisCost;
+				winIndex = axis;
+				splitPoint = axisSplit;
+			}
 		}
 
-		PxU32 winIndex = 2;
-		if(minMetric[0] <= minMetric[1] && minMetric[0] <= minMetric[2])
-			winIndex = 0;
-		else if(minMetric[1] <= minMetric[2])
-			winIndex = 1;
-
-		const PxU32* rank = ranks3[winIndex];
-		const PxU32* order = orders3[winIndex];
-		if(clusterSize == nbTotalBounds) // AP: about 4% gain from this special case optimization
-		{
-			// if this is a full cluster sort, we already have it done
-			for(PxU32 i = 0; i < clusterSize; i ++)
-				permute[i] = order[i];
-		} else
-		{
-			// sort the tempRanks
-			for(PxU32 i = 0; i < clusterSize; i ++)
-				tempRanks[i] = rank[permute[i]];
-			Ps::sort(tempRanks, clusterSize);
-			for(PxU32 i = 0; i < clusterSize; i ++)
-				permute[i] = order[tempRanks[i]];
-		}
-
-		PxU32 splitPoint = minMetricSplit[winIndex];
 		if(clusterSize == 3 && splitPoint == 0)
 			splitPoint = 1; // special case due to rounding
+
+		// Each child keeps its parent's order along every axis, including ties.
+		// Use the output range as scratch before committing the winning order.
+		const PxU32* winner = orders[winIndex].begin() + offset;
+		for(PxU32 i = 0; i < clusterSize; ++i)
+			goesLeft[winner[i]] = i < splitPoint;
+
+		for(PxU32 axis = 0; axis < 3; ++axis)
+		{
+			if(axis == winIndex)
+				continue;
+			PxU32* order = orders[axis].begin() + offset;
+			PxU32 left = 0, right = splitPoint;
+			for(PxU32 i = 0; i < clusterSize; ++i)
+			{
+				const PxU32 index = order[i];
+				if(goesLeft[index])
+					permute[left++] = index;
+				else
+					permute[right++] = index;
+			}
+			PX_ASSERT(left == splitPoint && right == clusterSize);
+			PxMemCopy(order, permute, clusterSize * sizeof(PxU32));
+		}
+		PxMemCopy(permute, winner, clusterSize * sizeof(PxU32));
 		return splitPoint;
 	}
 
-	// compute surface area for a given split
-	PxF32 computeSA(const PxU32* permute, const Interval& split) // both permute and i are relative
+	PxF32 splitCost(const PxU32* permute, const Interval& range) const
 	{
-		PX_ASSERT(split.count >= 1);
-		Vec3V bmn = allBounds[permute[split.start]].mn;
-		Vec3V bmx = allBounds[permute[split.start]].mx;
-		for(PxU32 i = 1; i < split.count; i++)
-		{
-			const PxBounds3V& b1 = allBounds[permute[split.start+i]];
-			bmn = V3Min(bmn, b1.mn); bmx = V3Max(bmx, b1.mx);
-		}
+		PxBounds3V bounds = allBounds[permute[range.start]];
+		for(PxU32 i = 1; i < range.count; ++i)
+			bounds.include(allBounds[permute[range.start + i]]);
 
-		PxF32 ret; PxSAH(V3Sub(bmx, bmn), ret);
-		return ret;
+		PxF32 area;
+		PxSAH(bounds.getExtents(), area);
+		return area * range.count;
 	}
 
-	////////////////////////////////////////////////////////////////////
-	// main SAH sort routine
 	void sort4(PxU32* permute, PxU32 clusterSize,
-		Array<RTreeNodeNQ>& resultTree, PxU32& maxLevels, PxU32 level = 0, RTreeNodeNQ* parentNode = NULL)
+		Array<RTreeNodeNQ>& resultTree, PxU32& maxLevels, PxU32 level = 0)
 	{
-		PX_UNUSED(parentNode);
-
-		if(level == 0)
-			maxLevels = 1;
-		else
-			maxLevels = PxMax(maxLevels, level+1);
-
-		PxU32 splitPos[RTREE_N];
-		for(PxU32 j = 0; j < RTREE_N; j++)
-			splitPos[j] = j+1;
-
-		if(clusterSize >= RTREE_N)
+		maxLevels = PxMax(maxLevels, level + 1);
+		Interval splits[RTREE_N] = {};
+		if(clusterSize < RTREE_N)
 		{
-			// split into RTREE_N number of regions via RTREE_N-1 subsequent splits
-			// each split is represented as a current interval
-			// we iterate over currently active intervals and compute it's surface area
-			// then we split the interval with maximum surface area
-			// AP scaffold: possible optimization - seems like computeSA can be cached for unchanged intervals
-			InlineArray<Interval, 1024> splits;
-			splits.pushBack(Interval(0, clusterSize));
-			for(PxU32 iSplit = 0; iSplit < RTREE_N-1; iSplit++)
+			for(PxU32 i = 0; i < clusterSize; ++i)
+				splits[i] = {i, 1};
+		}
+		else
+		{
+			// Split the most expensive interval until one page is full.
+			splits[0] = {0, clusterSize};
+			for(PxU32 count = 1; count < RTREE_N; ++count)
 			{
-				PxF32 maxSAH = -FLT_MAX;
-				PxU32 maxSplit = 0xFFFFffff;
-				for(PxU32 i = 0; i < splits.size(); i++)
+				PxU32 selected = 0;
+				if(count > 1)
 				{
-					if(splits[i].count == 1)
-						continue;
-					PxF32 SAH = computeSA(permute, splits[i])*splits[i].count;
-					if(SAH > maxSAH)
+					PxF32 highestCost = -FLT_MAX;
+					for(PxU32 i = 0; i < count; ++i)
 					{
-						maxSAH = SAH;
-						maxSplit = i;
+						if(splits[i].count == 1)
+							continue;
+						const PxF32 cost = splitCost(permute, splits[i]);
+						if(cost > highestCost)
+						{
+							highestCost = cost;
+							selected = i;
+						}
 					}
 				}
-				PX_ASSERT(maxSplit != 0xFFFFffff);
-
-				// maxSplit is now the index of the interval in splits array with maximum surface area
-				// we now split it into 2 using the split() function
-				Interval old = splits[maxSplit];
+				const Interval old = splits[selected];
 				PX_ASSERT(old.count > 1);
-				PxU32 splitLocal = split(permute+old.start, old.count); // relative split pos
+				const PxU32 leftCount = split(permute + old.start, old.count);
+				PX_ASSERT(leftCount > 0 && leftCount < old.count);
 
-				PX_ASSERT(splitLocal >= 1);
-				PX_ASSERT(old.count-splitLocal >= 1);
-				splits.pushBack(Interval(old.start, splitLocal));
-				splits.pushBack(Interval(old.start+splitLocal, old.count-splitLocal));
-				splits.replaceWithLast(maxSplit);
-				splitPos[iSplit] = old.start+splitLocal;
+				// Keep the right child in place to preserve the original tie order.
+				splits[selected] = {old.start + leftCount, old.count - leftCount};
+				splits[count] = {old.start, leftCount};
 			}
-
-			// verification code, make sure split counts add up to clusterSize
-			PX_ASSERT(splits.size() == RTREE_N);
-			PxU32 sum = 0;
-			for(PxU32 j = 0; j < RTREE_N; j++)
-				sum += splits[j].count;
-			PX_ASSERT(sum == clusterSize);
+			Ps::sort(splits, RTREE_N, [](const Interval& a, const Interval& b) { return a.start < b.start; });
 		}
-		else // clusterSize < RTREE_N
-		{
-			// make it so splitCounts based on splitPos add up correctly for small cluster sizes
-			for(PxU32 i = clusterSize; i < RTREE_N-1; i++)
-				splitPos[i] = clusterSize;
-		}
-
-		// sort splitPos index array using quicksort (just a few values)
-		Ps::sort(splitPos, RTREE_N-1);
-		splitPos[RTREE_N-1] = clusterSize; // splitCount[n] is computed as splitPos[n+1]-splitPos[n], so we need to add this last value
-
-		// now compute splitStarts and splitCounts from splitPos[] array. Also perform a bunch of correctness verification
-		PxU32 splitStarts[RTREE_N];
-		PxU32 splitCounts[RTREE_N];
-		splitStarts[0] = 0;
-		splitCounts[0] = splitPos[0];
-		PxU32 sumCounts = splitCounts[0];
-		for(PxU32 j = 1; j < RTREE_N; j++)
-		{
-			splitStarts[j] = splitPos[j-1];
-			PX_ASSERT(splitStarts[j-1]<=splitStarts[j]);
-			splitCounts[j] = splitPos[j]-splitPos[j-1];
-			PX_ASSERT(splitCounts[j] > 0 || clusterSize < RTREE_N);
-			sumCounts += splitCounts[j];
-			PX_ASSERT(splitStarts[j-1]+splitCounts[j-1]<=splitStarts[j]);
-		}
-		PX_ASSERT(sumCounts == clusterSize);
-		PX_ASSERT(splitStarts[RTREE_N-1]+splitCounts[RTREE_N-1]<=clusterSize);
 
 		// mark this cluster as terminal based on clusterSize <= stopAtTrisPerPage parameter for current iTradeOff user specified preset
 		bool terminalClusterByTotalCount = (clusterSize <= stopAtTrisPerPage[iTradeOff]);
-		// iterate over splitCounts for the current cluster, if any of counts exceed 16 (which is the maximum supported by LeafTriangles
+		// iterate over the intervals for the current cluster, if any of counts exceed 16 (which is the maximum supported by LeafTriangles
 		// we cannot mark this cluster as terminal (has to be split more)
 		for(PxU32 s = 0; s < RTREE_N; s++)
-			if(splitCounts[s] > 16) // LeafTriangles doesn't support > 16 tris
+			if(splits[s].count > 16) // LeafTriangles doesn't support > 16 tris
 				terminalClusterByTotalCount = false;
 
 		// iterate over all the splits
 		for(PxU32 s = 0; s < RTREE_N; s++)
 		{
 			RTreeNodeNQ rtn;
-			PxU32 splitCount = splitCounts[s];
+			const PxU32 splitCount = splits[s].count;
 			if(splitCount > 0) // splits shouldn't be empty generally
 			{
 				// sweep left to right and compute min and max SAH for each individual bound in current split
-				PxBounds3V b = allBounds[permute[splitStarts[s]]];
+				PxBounds3V b = allBounds[permute[splits[s].start]];
 				PxF32 sahMin; PxSAH(b.getExtents(), sahMin);
 				PxF32 sahMax = sahMin;
 				// AP scaffold - looks like this could be optimized (we are recomputing bounds top down)
 				for(PxU32 i = 1; i < splitCount; i++)
 				{
-					PxU32 localIndex = i + splitStarts[s];
+					PxU32 localIndex = i + splits[s].start;
 					const PxBounds3V& b1 = allBounds[permute[localIndex]];
 					PxF32 sah1; PxSAH(b1.getExtents(), sah1);
 					sahMin = PxMin(sahMin, sah1);
@@ -678,7 +545,7 @@ struct SubSortSAH
 				{
 					// this is a terminal page then, mark as such
 					// first node index is relative to the top level input array beginning
-					rtn.childPageFirstNodeIndex = PxI32(splitStarts[s]+(permute-permuteStart));
+					rtn.childPageFirstNodeIndex = PxI32(splits[s].start + (permute - permuteStart));
 					rtn.leafCount = PxI32(splitCount);
 					PX_ASSERT(splitCount <= 16); // LeafTriangles doesn't support more
 				}
@@ -712,7 +579,7 @@ struct SubSortSAH
 				// all child nodes will be pushed inside of this recursive call,
 				// so we set the child pointer for parent node to resultTree.size()
 				sParent->childPageFirstNodeIndex = PxI32(resultTree.size());
-				sort4(permute+splitStarts[s], splitCounts[s], resultTree, maxLevels, level+1, sParent);
+				sort4(permute + splits[s].start, splits[s].count, resultTree, maxLevels, level + 1);
 			}
 		}
 	}
@@ -749,20 +616,7 @@ static void buildFromBounds(
 	PxU32 maxLevels = 0;
 	if(hint == PxMeshCookingHint::eSIM_PERFORMANCE) // use high quality SAH build
 	{
-		Array<PxU32> xRanks(numBounds), yRanks(numBounds), zRanks(numBounds), xOrder(numBounds), yOrder(numBounds), zOrder(numBounds);
-		PxMemCopy(xOrder.begin(), permute.begin(), sizeof(xOrder[0])*numBounds);
-		PxMemCopy(yOrder.begin(), permute.begin(), sizeof(yOrder[0])*numBounds);
-		PxMemCopy(zOrder.begin(), permute.begin(), sizeof(zOrder[0])*numBounds);
-		// sort by shuffling the permutation, precompute sorted ranks for x,y,z-orders
-		Ps::sort(xOrder.begin(), xOrder.size(), SortBoundsPredicate(0, allBounds));
-		for(PxU32 i = 0; i < numBounds; i++) xRanks[xOrder[i]] = i;
-		Ps::sort(yOrder.begin(), yOrder.size(), SortBoundsPredicate(1, allBounds));
-		for(PxU32 i = 0; i < numBounds; i++) yRanks[yOrder[i]] = i;
-		Ps::sort(zOrder.begin(), zOrder.size(), SortBoundsPredicate(2, allBounds));
-		for(PxU32 i = 0; i < numBounds; i++) zRanks[zOrder[i]] = i;
-
-		SubSortSAH ss(permute.begin(), allBounds, numBounds,
-			xOrder.begin(), yOrder.begin(), zOrder.begin(), xRanks.begin(), yRanks.begin(), zRanks.begin(), sizePerfTradeOff01);
+		SubSortSAH ss(permute.begin(), allBounds, numBounds, sizePerfTradeOff01);
 		ss.sort4(permute.begin(), numBounds, resultTree, maxLevels);
 	} else
 	{ // use fast cooking path
