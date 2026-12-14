@@ -72,6 +72,22 @@ static PxReal setDensity(PxRigidBody &body, PxReal density, bool automaticCenter
     return mass;
 }
 
+extern "C" EMSCRIPTEN_KEEPALIVE void pxSetWorldPose(
+    uintptr_t actorPtr, PxReal x, PxReal y, PxReal z, double qx, double qy, double qz, double qw) {
+    if (!actorPtr) return;
+    PxRigidActor &actor = *reinterpret_cast<PxRigidActor *>(actorPtr);
+    const PxQuat rotation = webRotation<true>(qx, qy, qz, qw);
+    const PxTransform pose(PxVec3(x, y, z), rotation);
+    if (!pose.isSane()) return;
+    actor.setGlobalPose(pose, true);
+    PxTransform target;
+    PxRigidDynamic *body = actor.is<PxRigidDynamic>();
+    if (body && (body->getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) &&
+        body->getKinematicTarget(target)) {
+        body->setKinematicTarget(pose);
+    }
+}
+
 EMSCRIPTEN_BINDINGS(physx_actor) {
     enum_<PxForceMode::Enum>("PxForceMode", enum_value_type::number)
             .value("eFORCE", PxForceMode::eFORCE)
@@ -90,16 +106,8 @@ EMSCRIPTEN_BINDINGS(physx_actor) {
             .function("detachShape", &PxRigidActor::detachShape)                            // ✅
             .function("getGlobalPose", &PxRigidActor::getGlobalPose, allow_raw_pointers())  // ✅
             .function("setGlobalPose", &PxRigidActor::setGlobalPose, allow_raw_pointers())
-            .function("setWorldPose", optional_override([](PxRigidActor &actor, PxReal x, PxReal y, PxReal z,
-                                                           double qx, double qy, double qz, double qw) {
-                          const PxQuat rotation = webRotation<true>(qx, qy, qz, qw);
-                          const PxTransform pose(PxVec3(x, y, z), rotation);
-                          if (!pose.isSane()) return;
-                          actor.setGlobalPose(pose, true);
-                          PxTransform target;
-                          PxRigidDynamic *body = actor.is<PxRigidDynamic>();
-                          if (body && (body->getRigidBodyFlags() & PxRigidBodyFlag::eKINEMATIC) &&
-                              body->getKinematicTarget(target)) body->setKinematicTarget(pose);
+            .function("getPointer", optional_override([](PxRigidActor &actor) {
+                          return reinterpret_cast<uintptr_t>(&actor);
                       }));  // ✅
             // .function("getShape", optional_override([](PxRigidActor &actor) {
             //               PxShape *shape;
