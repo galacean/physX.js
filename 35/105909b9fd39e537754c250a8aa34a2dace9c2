@@ -1,0 +1,36 @@
+README.md
+  h_dd004f51a3e5ec 34-55,58-60,62-64,66,68-73,75,77-81
+build.sh
+  h_dd004f51a3e5ec 15
+generate-api.py
+  h_dd004f51a3e5ec 1-58
+physx/source/compiler/cmake/emscripten/PhysXWebBindings.cmake
+  h_dd004f51a3e5ec 27,61
+physx/source/physxwebbindings/src/PxWebBindings.cpp
+  h_dd004f51a3e5ec 2,4-5,7-10,16,20,26-33,35,45,54-56,63-66,74-76,78-85,87-90,92-95,97-98,100-489
+physx/source/physxwebbindings/src/binding/ActorBinding.h
+  h_dd004f51a3e5ec 3,5,16-18,22-23,29,31,34-35,39,43-44
+physx/source/physxwebbindings/src/binding/ControllerBinding.h
+  h_dd004f51a3e5ec 22-23,27,41-42,55
+physx/source/physxwebbindings/src/binding/CookingBinding.h
+  h_dd004f51a3e5ec 17-18
+physx/source/physxwebbindings/src/binding/PVDBinding.h
+  h_dd004f51a3e5ec 4-23,28
+physx/source/physxwebbindings/src/binding/QueryBinding.h
+  h_dd004f51a3e5ec 5,18-19,35,40,77,90-91,94,112-113,148-149,153-154,159-162,165-169,172-175,182-183
+physx/source/physxwebbindings/src/binding/SceneBinding.h
+  h_dd004f51a3e5ec 25,49-51,87,136-153,155-170,172-176
+physx/source/physxwebbindings/src/binding/ShapeBinding.h
+  h_dd004f51a3e5ec 34-38,40-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "35105909b9fd39e537754c250a8aa34a2dace9c2",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
