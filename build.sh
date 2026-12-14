@@ -12,6 +12,7 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT_DIR="$ROOT_DIR/wasm_build"
 
 mkdir -p "$OUT_DIR"
+python3 "$ROOT_DIR/generate-api.py"
 
 generate_projects() {
   echo "🛠️  生成项目 (emscripten) ..."
