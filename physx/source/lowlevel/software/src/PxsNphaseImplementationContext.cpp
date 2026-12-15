@@ -506,6 +506,10 @@ public:
 		threadContext->mTransformCache = &mContext->getTransformCache();
 		threadContext->mContactDistance = mContext->getContactDistance();
 
+#if defined(PX_GALACEAN_WASM)
+		PX_ASSERT(pcm);
+		processCms<PxcDiscreteNarrowPhasePCM>(threadContext);
+#else
 		if(pcm)
 		{
 			processCms<PxcDiscreteNarrowPhasePCM>(threadContext);
@@ -514,6 +518,7 @@ public:
 		{
 			processCms<PxcDiscreteNarrowPhase>(threadContext);
 		}
+#endif
 
 		mContext->putNpThreadContext(threadContext);
 	}

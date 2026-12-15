@@ -70,7 +70,9 @@ class NpRigidDynamic;
 class NpConstraint;
 class NpArticulationLink;
 class NpShapeManager;
+#ifndef __EMSCRIPTEN__
 class NpBatchQuery;
+#endif
 
 class PxBatchQuery;
 
@@ -202,7 +204,9 @@ class NpScene : public NpSceneQueries, public Ps::UserAllocated
 	virtual			const PxRenderBuffer&			getRenderBuffer();
 
 	virtual			PxBatchQuery*					createBatchQuery(const PxBatchQueryDesc& desc);
+#ifndef __EMSCRIPTEN__
 					void							releaseBatchQuery(PxBatchQuery* bq);
+#endif
 	virtual			void							setDynamicTreeRebuildRateHint(PxU32 dynamicTreeRebuildRateHint);
 	virtual			PxU32							getDynamicTreeRebuildRateHint() const;
 	virtual			void							forceDynamicTreeRebuild(bool rebuildStaticStructure, bool rebuildDynamicStructure);
@@ -370,7 +374,9 @@ private:
 					Ps::Array<PxRigidActor*>		mRigidActors;  // no hash set used because it would be quite a bit slower when adding a large number of actors
 					Ps::CoalescedHashSet<PxArticulationBase*> mArticulations;
 					Ps::CoalescedHashSet<PxAggregate*> mAggregates;
+#ifndef __EMSCRIPTEN__
 					Ps::Array<NpBatchQuery*>		mBatchQueries;
+#endif
 
 					PxBounds3						mSanityBounds;
 #if PX_SUPPORT_GPU_PHYSX

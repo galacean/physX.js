@@ -1,165 +1,46 @@
-
 #pragma once
 
-#include <emscripten.h>
-#include <emscripten/bind.h>
+static bool isUsableMassProperty(PxReal value) { return value >= FLT_MIN && PxIsFinite(value); }
 
-#include "PxPhysicsAPI.h"
+static PxReal setDensity(PxRigidBody &body, bool automaticCenterOfMass, bool automaticInertiaTensor) {
 
-using namespace physx;
-using namespace emscripten;
+    // Uniform density scales mass and moments without changing the centroid or principal axes.
+    physx::shdfnd::InlineArray<PxShape *, 16> shapes;
+    shapes.resize(body.getNbShapes());
+    PxU32 shapeCount = 0;
+    const PxU32 count = body.getShapes(shapes.begin(), shapes.size());
+    for (PxU32 i = 0; i < count; ++i) {
+        PxShape *shape = shapes[i];
+        if (!(shape->getFlags() & PxShapeFlag::eSIMULATION_SHAPE)) continue;
+        const auto type = shape->getGeometryType();
+        if (type != PxGeometryType::eBOX && type != PxGeometryType::eSPHERE && type != PxGeometryType::eCAPSULE &&
+            type != PxGeometryType::eCONVEXMESH)
+            return 0.0f;
+        shapes[shapeCount++] = shape;
+    }
+    const PxMassProperties properties = PxRigidBodyExt::computeMassPropertiesFromShapes(shapes.begin(), shapeCount);
+    const PxReal mass = properties.mass;
+    if (!isUsableMassProperty(mass)) return 0.0f;
 
-EMSCRIPTEN_BINDINGS(physx_actor) {
-    // enum_<PxForceMode::Enum>("PxForceMode")
-    //         .value("eFORCE", PxForceMode::Enum::eFORCE)
-    //         .value("eIMPULSE", PxForceMode::Enum::eIMPULSE)
-    //         .value("eVELOCITY_CHANGE", PxForceMode::Enum::eVELOCITY_CHANGE)
-    //         .value("eACCELERATION", PxForceMode::Enum::eACCELERATION);
+    PxTransform pose;
+    PxVec3 tensor;
+    if (automaticCenterOfMass || automaticInertiaTensor) {
+        const PxVec3 center = properties.centerOfMass;
+        if (!center.isFinite()) return 0.0f;
+        pose = body.getCMassLocalPose();
+        if (automaticCenterOfMass) pose.p = center;
+        if (automaticInertiaTensor) {
+            const PxMat33 &inertia = properties.inertiaTensor;
+            if (!inertia.column0.isFinite() || !inertia.column1.isFinite() || !inertia.column2.isFinite()) return 0.0f;
+            tensor = PxDiagonalize(inertia, pose.q);
+            if (!isUsableMassProperty(tensor.x) || !isUsableMassProperty(tensor.y) || !isUsableMassProperty(tensor.z))
+                return 0.0f;
+        }
+        if (!pose.isSane()) return 0.0f;
+    }
 
-    enum_<PxActorFlag::Enum>("PxActorFlag").value("eDISABLE_GRAVITY", PxActorFlag::Enum::eDISABLE_GRAVITY); // ✅
-
-    /** PhysXCollider ✅ */
-    class_<PxActor>("PxActor")
-            .function("setActorFlag", &PxActor::setActorFlag) // ✅
-            .function("release", &PxActor::release); // ✅
-    class_<PxRigidActor, base<PxActor>>("PxRigidActor")
-            .function("attachShape", &PxRigidActor::attachShape)                            // ✅
-            .function("attachShapeWithLayer", optional_override([](PxRigidActor &actor, PxShape &shape, PxU16 layer) {
-                          if (!actor.attachShape(shape)) {
-                              return false;
-                          }
-                          PxFilterData filterData = shape.getSimulationFilterData();
-                          filterData.word0 = layer;
-                          shape.setSimulationFilterData(filterData);
-                          return true;
-                      }))
-            .function("detachShape", &PxRigidActor::detachShape)                            // ✅
-            .function("getGlobalPose", &PxRigidActor::getGlobalPose, allow_raw_pointers())  // ✅
-            .function("setGlobalPose", &PxRigidActor::setGlobalPose, allow_raw_pointers());  // ✅
-            // .function("getShape", optional_override([](PxRigidActor &actor) {
-            //               PxShape *shape;
-            //               actor.getShapes(&shape, 1);
-            //               return shape;
-            //           }),
-            //           allow_raw_pointers());
-    /** PhysXStaticCollider ✅ */
-    class_<PxRigidStatic, base<PxRigidActor>>("PxRigidStatic");
-    /** PhysXDynamicCollider ✅ */
-    class_<PxRigidBody, base<PxRigidActor>>("PxRigidBody")
-            .function("setAngularDamping", &PxRigidBody::setAngularDamping)  // ✅
-            // .function("getAngularDamping", &PxRigidBody::getAngularDamping)
-            .function("setLinearDamping", &PxRigidBody::setLinearDamping)  // ✅
-            // .function("getLinearDamping", &PxRigidBody::getLinearDamping)
-            .function("setAngularVelocity", &PxRigidBody::setAngularVelocity)  // ✅
-            .function("getAngularVelocity", &PxRigidBody::getAngularVelocity) // ✅
-            .function("setLinearVelocity", &PxRigidBody::setLinearVelocity)  // ✅
-            .function("getLinearVelocity", &PxRigidBody::getLinearVelocity)  // ✅
-            .function("setMaxAngularVelocity", &PxRigidBody::setMaxAngularVelocity)  // ✅
-            // .function("getMaxAngularVelocity", &PxRigidBody::getMaxAngularVelocity)
-            .function("setMaxDepenetrationVelocity", &PxRigidBody::setMaxDepenetrationVelocity)  // ✅
-            // .function("getMaxDepenetrationVelocity", &PxRigidBody::getMaxDepenetrationVelocity)
-            .function("setMass", &PxRigidBody::setMass)  // ✅
-            // .function("getMass", &PxRigidBody::getMass)
-            .function("setCMassLocalPose", optional_override([](PxRigidBody &body, const PxVec3 &pos) {
-                          return body.setCMassLocalPose(PxTransform(pos, PxQuat(PxIDENTITY::PxIdentity)));
-                      }))                                                                    // ✅
-            .function("getCMassLocalPose", &PxRigidBody::getCMassLocalPose)                  // ✅
-            .function("setMassSpaceInertiaTensor", &PxRigidBody::setMassSpaceInertiaTensor)  // ✅
-            .function("getMassSpaceInertiaTensor", &PxRigidBody::getMassSpaceInertiaTensor)  // ✅
-            .function("addTorque", optional_override([](PxRigidBody &body, const PxVec3 &torque) {
-                          body.addTorque(torque, PxForceMode::eFORCE, true);
-                      }))  // ✅
-            .function("addForce", optional_override([](PxRigidBody &body, const PxVec3 &force) {
-                          body.addForce(force, PxForceMode::eFORCE, true);
-                      }))  // ✅
-            .function("addForceAtPos", optional_override([](PxRigidBody &body, const PxVec3 &force, const PxVec3 &pos) {
-                          PxRigidBodyExt::addForceAtPos(body, force, pos, PxForceMode::eFORCE, true);
-                      }))
-            .function("addForceAtLocalPos",
-                      optional_override([](PxRigidBody &body, const PxVec3 &force, const PxVec3 &pos) {
-                          PxRigidBodyExt::addForceAtLocalPos(body, force, pos, PxForceMode::eFORCE, true);
-                      }))
-            .function("addLocalForceAtLocalPos",
-                      optional_override([](PxRigidBody &body, const PxVec3 &force, const PxVec3 &pos) {
-                          PxRigidBodyExt::addLocalForceAtLocalPos(body, force, pos, PxForceMode::eFORCE, true);
-                      }))
-            .function("addImpulseAtPos",
-                      optional_override([](PxRigidBody &body, const PxVec3 &impulse, const PxVec3 &pos) {
-                          PxRigidBodyExt::addForceAtPos(body, impulse, pos, PxForceMode::eIMPULSE, true);
-                      }))
-            .function("addImpulseAtLocalPos",
-                      optional_override([](PxRigidBody &body, const PxVec3 &impulse, const PxVec3 &pos) {
-                          PxRigidBodyExt::addForceAtLocalPos(body, impulse, pos, PxForceMode::eIMPULSE, true);
-                      }))
-            .function("addLocalImpulseAtLocalPos",
-                      optional_override([](PxRigidBody &body, const PxVec3 &impulse, const PxVec3 &pos) {
-                          PxRigidBodyExt::addLocalForceAtLocalPos(body, impulse, pos, PxForceMode::eIMPULSE, true);
-                      }))
-            .function("getVelocityAtPos", optional_override([](PxRigidBody &body, const PxVec3 &pos) {
-                          return PxRigidBodyExt::getVelocityAtPos(body, pos);
-                      }))
-            .function("getLocalVelocityAtLocalPos", optional_override([](PxRigidBody &body, const PxVec3 &pos) {
-                          return PxRigidBodyExt::getLocalVelocityAtLocalPos(body, pos);
-                      }))
-            .function("setRigidBodyFlag", &PxRigidBody::setRigidBodyFlag) // ✅
-            .function("getRigidBodyFlags", optional_override([](PxRigidBody &body, PxRigidBodyFlag::Enum flag) {
-                          return (bool)(body.getRigidBodyFlags() & flag);
-                      }))  // ✅
-            .function("setMassAndUpdateInertia", optional_override([](PxRigidBody &body, PxReal mass) {
-                          return PxRigidBodyExt::setMassAndUpdateInertia(body, mass, nullptr, false);
-                      })); // ✅
-    /** PhysXDynamicCollider ✅ */
-    class_<PxRigidDynamic, base<PxRigidBody>>("PxRigidDynamic")
-            .function("setSleepThreshold", &PxRigidDynamic::setSleepThreshold)  // ✅
-            // .function("getSleepThreshold", &PxRigidDynamic::getSleepThreshold)
-            .function("setSolverIterationCounts", &PxRigidDynamic::setSolverIterationCounts)  // ✅
-            .function("wakeUp", &PxRigidDynamic::wakeUp)                                      // ✅
-            // .function("setWakeCounter", &PxRigidDynamic::setWakeCounter)
-            .function("isSleeping", &PxRigidDynamic::isSleeping)  // ✅
-            .function("putToSleep", &PxRigidDynamic::putToSleep)  // ✅
-            // .function("getWakeCounter", &PxRigidDynamic::getWakeCounter)
-            .function("setKinematicTarget",
-                      optional_override([](PxRigidDynamic &body, const PxVec3 &pos, const PxQuat &rot) {
-                          return body.setKinematicTarget(PxTransform(pos, rot));
-                      }))  // ✅
-            // .function("setRigidDynamicLockFlag", &PxRigidDynamic::setRigidDynamicLockFlag)
-            .function("setRigidDynamicLockFlags", optional_override([](PxRigidDynamic &body, int flags) {
-                          return body.setRigidDynamicLockFlags(PxRigidDynamicLockFlags(flags));
-                      }));  // ✅
-    // class_<PxRigidBodyFlags>("PxRigidBodyFlags");  
-    enum_<PxRigidBodyFlag::Enum>("PxRigidBodyFlag") // ✅
-            .value("eKINEMATIC", PxRigidBodyFlag::Enum::eKINEMATIC)
-            .value("eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES",PxRigidBodyFlag::Enum::eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES)
-            .value("eENABLE_CCD", PxRigidBodyFlag::Enum::eENABLE_CCD)
-            .value("eENABLE_CCD_FRICTION", PxRigidBodyFlag::Enum::eENABLE_CCD_FRICTION)
-            .value("eENABLE_POSE_INTEGRATION_PREVIEW", PxRigidBodyFlag::Enum::eENABLE_POSE_INTEGRATION_PREVIEW)
-            .value("eENABLE_SPECULATIVE_CCD", PxRigidBodyFlag::Enum::eENABLE_SPECULATIVE_CCD)
-            .value("eENABLE_CCD_MAX_CONTACT_IMPULSE", PxRigidBodyFlag::Enum::eENABLE_CCD_MAX_CONTACT_IMPULSE)
-            .value("eRETAIN_ACCELERATIONS", PxRigidBodyFlag::Enum::eRETAIN_ACCELERATIONS);
+    body.setMass(mass);
+    if (automaticInertiaTensor) body.setMassSpaceInertiaTensor(tensor);
+    if (automaticCenterOfMass || automaticInertiaTensor) body.setCMassLocalPose(pose);
+    return mass;
 }
-
-namespace emscripten {
-namespace internal {
-template <>
-void raw_destructor<PxRigidDynamic>(PxRigidDynamic *) { /* do nothing */
-}
-
-template <>
-void raw_destructor<PxRigidBody>(PxRigidBody *) { /* do nothing */
-}
-
-template <>
-void raw_destructor<PxRigidActor>(PxRigidActor *) { /* do nothing */
-}
-
-template <>
-void raw_destructor<PxActor>(PxActor *) { /* do nothing */
-}
-
-template <>
-void raw_destructor<PxRigidStatic>(PxRigidStatic *) { /* do nothing */
-}
-
-
-}  // namespace internal
-}  // namespace emscripten

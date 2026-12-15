@@ -463,12 +463,7 @@ static PxFilterInfo filterRbCollisionPair(const FilteringContext& context, const
 	const PxU32 trigger0 = s0.getFlags() & PxShapeFlag::eTRIGGER_SHAPE;
 	const PxU32 trigger1 = s1.getFlags() & PxShapeFlag::eTRIGGER_SHAPE;
 	isTriggerPair = (trigger0 | trigger1)!=0;
-	if(isTriggerPair)
-	{
-		if(trigger0 && trigger1)	// // trigger-trigger pairs are not supported
-			return filterOutRbCollisionPair(context.mFilterPairManager, filterPairIndex, PxFilterFlag::eKILL);
-	}
-	else
+	if(!isTriggerPair)
 	{
 		const bool kine0 = b0 ? b0->isKinematic() : false;
 		const bool kine1 = b1 ? b1->isKinematic() : false;
@@ -1583,10 +1578,9 @@ void Sc::NPhaseCore::processPersistentContactEvents(PxsContactManagerOutputItera
 {
 	PX_UNUSED(continuation);
 	PX_UNUSED(outputs);
-	PX_PROFILE_ZONE("Sc::NPhaseCore::processPersistentContactEvents", mOwnerScene.getContextId());
-	//TODO: put back this optimization -- now we have to do this stuff if at least one client has a callback registered.
-	// if (ownerScene.getSimulatonEventCallbackFast() != NULL)
+	if (mOwnerScene.getContactEventsEnabled())
 	{
+		PX_PROFILE_ZONE("Sc::NPhaseCore::processPersistentContactEvents", mOwnerScene.getContextId());
 		// Go through ShapeInteractions which requested persistent contact event reports. This is necessary since there are no low level events for persistent contact.
 		ShapeInteraction*const* persistentEventPairs = getCurrentPersistentContactEventPairs();
 		PxU32 size = getCurrentPersistentContactEventPairCount();
