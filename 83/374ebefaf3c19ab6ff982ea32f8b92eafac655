@@ -1,0 +1,14 @@
+physx/source/physxwebbindings/src/binding/SceneBinding.h
+  h_dd004f51a3e5ec 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "83374ebefaf3c19ab6ff982ea32f8b92eafac655",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
