@@ -265,8 +265,12 @@ SceneQueryManager::SceneQueryManager(	Scb::Scene& scene, PxPruningStructureType:
 	mDynamicBoundsSync.mPruner = mPrunerExt[PruningIndex::eDYNAMIC].pruner();
 	mDynamicBoundsSync.mTimestamp = &mPrunerExt[PruningIndex::eDYNAMIC].mTimestamp;
 
+#if defined(PX_GALACEAN_WASM)
+	mCompoundPrunerExt.mPruner = NULL;
+#else
 	mCompoundPrunerExt.mPruner = PX_NEW(BVHCompoundPruner);
 	mCompoundPrunerExt.preallocate(32);
+#endif
 
 	mPrunerNeedsUpdating = false;
 }
@@ -501,7 +505,8 @@ void SceneQueryManager::shiftOrigin(const PxVec3& shift)
 	for(PxU32 i=0; i<PruningIndex::eCOUNT; i++)
 		mPrunerExt[i].pruner()->shiftOrigin(shift);
 
-	mCompoundPrunerExt.pruner()->shiftOrigin(shift);
+	if(mCompoundPrunerExt.pruner())
+		mCompoundPrunerExt.pruner()->shiftOrigin(shift);
 }
 
 void DynamicBoundsSync::sync(const PrunerHandle* handles, const PxU32* indices, const PxBounds3* bounds, PxU32 count, const Cm::BitMap& dirtyShapeSimMap)
@@ -554,6 +559,14 @@ void SceneQueryManager::addPruningStructure(const Sq::PruningStructure& pS)
 
 void SceneQueryManager::addCompoundShape(const Gu::BVHStructure& bvhStructure, PrunerCompoundId compoundId, const PxTransform& compoundTransform, PrunerData* prunerData, const Scb::Shape** scbShapes, const Scb::Actor& scbActor)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(bvhStructure);
+	PX_UNUSED(compoundId);
+	PX_UNUSED(compoundTransform);
+	PX_UNUSED(prunerData);
+	PX_UNUSED(scbShapes);
+	PX_UNUSED(scbActor);
+#else
 	PX_ASSERT(mCompoundPrunerExt.mPruner);
 
 	const PxU32 nbShapes = bvhStructure.getNbBounds();
@@ -576,29 +589,46 @@ void SceneQueryManager::addCompoundShape(const Gu::BVHStructure& bvhStructure, P
 	{
 		prunerData[i] = createPrunerData(index, res[i]);
 	}
+#endif
 }
 
 void SceneQueryManager::updateCompoundActors(Sc::BodyCore*const* bodies, PxU32 numBodies)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(bodies);
+	PX_UNUSED(numBodies);
+#else
 	PX_ASSERT(mCompoundPrunerExt.mPruner);
 	for(PxU32 i = 0; i < numBodies; i++)
 	{
 		mCompoundPrunerExt.mPruner->updateCompound(bodies[i]->getRigidID(), bodies[i]->getBody2World());
 	}
 	mPrunerExt[1].invalidateTimestamp();
+#endif
 }
 
 void SceneQueryManager::updateCompoundActor(PrunerCompoundId compoundId, const PxTransform& compoundTransform, bool dynamic)
 {	
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(compoundId);
+	PX_UNUSED(compoundTransform);
+	PX_UNUSED(dynamic);
+#else
 	mCompoundPrunerExt.mPruner->updateCompound(compoundId, compoundTransform);
 	mPrunerExt[dynamic].invalidateTimestamp();
+#endif
 }
 
 void SceneQueryManager::removeCompoundActor(PrunerCompoundId compoundId, bool dynamic)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(compoundId);
+	PX_UNUSED(dynamic);
+#else
 	PX_ASSERT(mCompoundPrunerExt.mPruner);
 	mCompoundPrunerExt.mPruner->removeCompound(compoundId);
 	mPrunerExt[dynamic].invalidateTimestamp();
+#endif
 }
 
 

@@ -451,6 +451,9 @@ void NpScene::addActors(PxActor*const* actors, PxU32 nbActors)
 
 void NpScene::addActors(const PxPruningStructure& ps)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(ps);
+#else
 	const Sq::PruningStructure& prunerStructure = static_cast<const Sq::PruningStructure&>(ps);
 	if(!prunerStructure.isValid())
 	{
@@ -459,6 +462,7 @@ void NpScene::addActors(const PxPruningStructure& ps)
 		return;
 	}
 	addActorsInternal(prunerStructure.getActors(), prunerStructure.getNbActors(), &prunerStructure);
+#endif
 }
 
 void NpScene::addActorsInternal(PxActor*const* PX_RESTRICT actors, PxU32 nbActors, const Sq::PruningStructure* pS)
@@ -808,6 +812,9 @@ void NpScene::removeRigidDynamic(NpRigidDynamic& body, bool wakeOnLostTouch, boo
 
 void NpScene::addArticulation(PxArticulationBase& articulation)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(articulation);
+#else
 	PX_PROFILE_ZONE("API.addArticulation", getContextId());
 	NP_WRITE_CHECK(this);
 
@@ -834,6 +841,7 @@ void NpScene::addArticulation(PxArticulationBase& articulation)
 		addArticulationInternal(articulation);
 	else
 		Ps::getFoundation().error(PxErrorCode::eINVALID_OPERATION, __FILE__, __LINE__, "PxScene::addArticulation(): Articulation already assigned to a scene. Call will be ignored!");
+#endif
 }
 
 static void checkArticulationLink(NpScene* scene, NpArticulationLink* link)
@@ -1014,6 +1022,10 @@ void NpScene::addArticulationInternal(PxArticulationBase& npa)
 
 void NpScene::removeArticulation(PxArticulationBase& articulation, bool wakeOnLostTouch)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(articulation);
+	PX_UNUSED(wakeOnLostTouch);
+#else
 	PX_PROFILE_ZONE("API.removeArticulation", getContextId());
 	NP_WRITE_CHECK(this);
 
@@ -1021,6 +1033,7 @@ void NpScene::removeArticulation(PxArticulationBase& articulation, bool wakeOnLo
 	{
 		removeArticulationInternal(articulation, wakeOnLostTouch, true);
 	}
+#endif
 }
 
 void NpScene::removeArticulationInternal(PxArticulationBase& npa, bool wakeOnLostTouch,  bool removeFromAggregate)
@@ -1130,6 +1143,9 @@ void NpScene::removeArticulationLink(NpArticulationLink& link, bool wakeOnLostTo
 
 void NpScene::addAggregate(PxAggregate& aggregate)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(aggregate);
+#else
 	PX_PROFILE_ZONE("API.addAggregate", getContextId());
 	NP_WRITE_CHECK(this);
 	PX_SIMD_GUARD;
@@ -1181,10 +1197,15 @@ void NpScene::addAggregate(PxAggregate& aggregate)
 	}
 	else
 		Ps::getFoundation().error(PxErrorCode::eINVALID_OPERATION, __FILE__, __LINE__, "PxScene::addAggregate(): Aggregate already assigned to a scene. Call will be ignored!");
+#endif
 }
 
 void NpScene::removeAggregate(PxAggregate& aggregate, bool wakeOnLostTouch)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(aggregate);
+	PX_UNUSED(wakeOnLostTouch);
+#else
 	PX_PROFILE_ZONE("API.removeAggregate", getContextId());
 	NP_WRITE_CHECK(this);	
 	if(!removeFromSceneCheck(this, aggregate.getScene(), "PxScene::removeAggregate(): Aggregate"))
@@ -1226,6 +1247,7 @@ void NpScene::removeAggregate(PxAggregate& aggregate, bool wakeOnLostTouch)
 	mScene.removeAggregate(np.getScbAggregate());
 
 	removeFromAggregateList(aggregate);
+#endif
 }
 
 PxU32 NpScene::getNbAggregates() const
@@ -1236,14 +1258,24 @@ PxU32 NpScene::getNbAggregates() const
 
 PxU32 NpScene::getAggregates(PxAggregate** userBuffer, PxU32 bufferSize, PxU32 startIndex) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(userBuffer);
+	PX_UNUSED(bufferSize);
+	PX_UNUSED(startIndex);
+	return 0;
+#else
 	NP_READ_CHECK(this);
 	return Cm::getArrayOfPointers(userBuffer, bufferSize, startIndex, mAggregates.getEntries(), mAggregates.size());
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 
 void NpScene::addCollection(const PxCollection& collection)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(collection);
+#else
 	PX_PROFILE_ZONE("API.addCollection", getContextId());
 	const Cm::Collection& col = static_cast<const Cm::Collection&>(collection);
 
@@ -1328,6 +1360,7 @@ void NpScene::addCollection(const PxCollection& collection)
 
 	if(!actorsToInsert.empty())
 		addActorsInternal(&actorsToInsert[0], actorsToInsert.size(), NULL);
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2834,6 +2867,9 @@ static PX_FORCE_INLINE void shiftRigidActor(PxRigidActor* a, const PxVec3& shift
 
 void NpScene::shiftOrigin(const PxVec3& shift)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(shift);
+#else
 	PX_PROFILE_ZONE("API.shiftOrigin", getContextId());
 	NP_WRITE_CHECK(this);
 
@@ -2914,6 +2950,7 @@ void NpScene::shiftOrigin(const PxVec3& shift)
 	// debug visualization
 	//
 	mRenderBuffer.shift(-shift);
+#endif
 #endif
 }
 

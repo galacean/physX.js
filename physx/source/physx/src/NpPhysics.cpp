@@ -375,17 +375,31 @@ PxConstraint* NpPhysics::createConstraint(PxRigidActor* actor0, PxRigidActor* ac
 
 PxArticulation* NpPhysics::createArticulation()
 {
+#if defined(PX_GALACEAN_WASM)
+	return NULL;
+#else
 	return NpFactory::getInstance().createArticulation();
+#endif
 }
 
 PxArticulationReducedCoordinate* NpPhysics::createArticulationReducedCoordinate()
 {
+#if defined(PX_GALACEAN_WASM)
+	return NULL;
+#else
 	return NpFactory::getInstance().createArticulationRC();
+#endif
 }
 
 PxAggregate* NpPhysics::createAggregate(PxU32 maxSize, bool selfCollisionEnabled)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(maxSize);
+	PX_UNUSED(selfCollisionEnabled);
+	return NULL;
+#else
 	return NpFactory::getInstance().createAggregate(maxSize, selfCollisionEnabled);
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -489,7 +503,12 @@ bool NpPhysics::sendMaterialTable(NpScene& scene)
 ///////////////////////////////////////////////////////////////////////////////
 PxTriangleMesh* NpPhysics::createTriangleMesh(PxInputStream& stream)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(stream);
+	return NULL;
+#else
 	return NpFactory::getInstance().createTriangleMesh(stream);
+#endif
 }
 
 PxU32 NpPhysics::getNbTriangleMeshes() const
@@ -504,7 +523,12 @@ PxU32 NpPhysics::getTriangleMeshes(PxTriangleMesh** userBuffer, PxU32 bufferSize
 
 PxHeightField* NpPhysics::createHeightField(PxInputStream& stream)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(stream);
+	return NULL;
+#else
 	return NpFactory::getInstance().createHeightField(stream);
+#endif
 }
 
 PxU32 NpPhysics::getNbHeightFields() const
@@ -520,7 +544,12 @@ PxU32 NpPhysics::getHeightFields(PxHeightField** userBuffer, PxU32 bufferSize, P
 ///////////////////////////////////////////////////////////////////////////////
 PxConvexMesh* NpPhysics::createConvexMesh(PxInputStream& stream)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(stream);
+	return NULL;
+#else
 	return NpFactory::getInstance().createConvexMesh(stream);
+#endif
 }
 
 PxU32 NpPhysics::getNbConvexMeshes() const
@@ -536,7 +565,12 @@ PxU32 NpPhysics::getConvexMeshes(PxConvexMesh** userBuffer, PxU32 bufferSize, Px
 ///////////////////////////////////////////////////////////////////////////////
 PxBVHStructure* NpPhysics::createBVHStructure(PxInputStream& stream)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(stream);
+	return NULL;
+#else
 	return NpFactory::getInstance().createBVHStructure(stream);
+#endif
 }
 
 PxU32 NpPhysics::getNbBVHStructures() const
@@ -552,6 +586,11 @@ PxU32 NpPhysics::getBVHStructures(PxBVHStructure** userBuffer, PxU32 bufferSize,
 
 PxPruningStructure* NpPhysics::createPruningStructure(PxRigidActor*const* actors, PxU32 nbActors)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(actors);
+	PX_UNUSED(nbActors);
+	return NULL;
+#else
 	PX_SIMD_GUARD;
 
 	PX_ASSERT(actors);
@@ -563,6 +602,7 @@ PxPruningStructure* NpPhysics::createPruningStructure(PxRigidActor*const* actors
 		PX_DELETE_AND_RESET(ps);		
 	}
 	return ps;
+#endif
 }
 
 #if PX_SUPPORT_GPU_PHYSX
