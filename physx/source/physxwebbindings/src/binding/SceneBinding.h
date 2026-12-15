@@ -108,6 +108,11 @@ public:
         }
     }
 
+    void releaseMemory() {
+        std::vector<float>().swap(poses);
+        actors.shrink_to_fit();
+    }
+
     uintptr_t read(PxU32 first) {
         constexpr PxU32 stride = 8;
         poses.resize(actors.size() * stride);

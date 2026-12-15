@@ -91,7 +91,8 @@ EMSCRIPTEN_KEEPALIVE Nullable<GalaceanScene> pxSceneCreate() {
 }
 EMSCRIPTEN_KEEPALIVE void pxSceneDestroy(GalaceanScene *s) { delete s; }
 EMSCRIPTEN_KEEPALIVE void pxSceneGc(GalaceanScene *s) {
-    s->poses = SceneBodyPoses{};
+    s->poses.releaseMemory();
+    s->queries.releaseMemory();
     s->events.releaseMemory();
 }
 EMSCRIPTEN_KEEPALIVE void pxSceneSetBody(GalaceanScene *s, PxU32 index, Nullable<PxRigidDynamic> actor) {
@@ -113,13 +114,12 @@ EMSCRIPTEN_KEEPALIVE PxBool32 pxSceneGetGroupCollisionFlag(GalaceanScene *s, PxU
 EMSCRIPTEN_KEEPALIVE void pxSceneSetGroupCollisionFlag(GalaceanScene *s, PxU32 a, PxU32 b, PxBool32 enable) {
     setGroupCollisionFlag(*s->scene, a, b, enable);
 }
-EMSCRIPTEN_KEEPALIVE uintptr_t pxSceneRaycast(GalaceanScene *s, PxReal ox, PxReal oy, PxReal oz, PxReal dx, PxReal dy,
-                                              PxReal dz, PxReal distance, PxU32 mask) {
-    return s->queries.raycast(ox, oy, oz, dx, dy, dz, distance, mask);
+EMSCRIPTEN_KEEPALIVE uintptr_t pxSceneGetActorShapeIDs(GalaceanScene *s, PxRigidActor *actor) {
+    return s->queries.actorShapeIDs(*actor);
 }
-EMSCRIPTEN_KEEPALIVE uintptr_t pxSceneRaycastAll(GalaceanScene *s, PxReal ox, PxReal oy, PxReal oz, PxReal dx,
-                                                 PxReal dy, PxReal dz, PxReal distance, PxU32 mask) {
-    return s->queries.raycastAll(ox, oy, oz, dx, dy, dz, distance, mask);
+EMSCRIPTEN_KEEPALIVE uintptr_t pxSceneRaycast(GalaceanScene *s, PxReal ox, PxReal oy, PxReal oz, PxReal dx, PxReal dy,
+                                              PxReal dz, PxReal distance, PxU32 mask, PxBool32 all) {
+    return s->queries.raycast(ox, oy, oz, dx, dy, dz, distance, mask, all);
 }
 EMSCRIPTEN_KEEPALIVE uintptr_t pxSceneBoxCast(GalaceanScene *s, PxReal x, PxReal y, PxReal z, double qx, double qy,
                                               double qz, double qw, PxReal hx, PxReal hy, PxReal hz, PxReal dx,
