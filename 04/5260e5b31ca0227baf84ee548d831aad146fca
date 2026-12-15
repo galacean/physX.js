@@ -1,0 +1,31 @@
+build.sh
+  s_81b1ce506f2e42::t_f2128ba306fe27 6
+physx/source/common/src/CmPhysXCommon.h
+  s_81b1ce506f2e42::t_46f1d08ae54989 39,41
+physx/source/compiler/cmake/emscripten/CMakeLists.txt
+  s_81b1ce506f2e42::t_6318dcc66bce5a 35-42
+physx/source/lowlevel/software/src/PxsNphaseImplementationContext.cpp
+  s_81b1ce506f2e42::t_76868564770797 509-512,521
+physx/source/lowlevelaabb/src/BpBroadPhase.cpp
+  s_81b1ce506f2e42::t_8d94c8f61d352d 60-64,75
+physx/source/physx/src/NpArticulationLink.cpp
+  s_81b1ce506f2e42::t_d79f232db32270 416-422
+physx/source/simulationcontroller/src/ScScene.cpp
+  s_81b1ce506f2e42::t_573ac509e69cb7 660-663,666,792-794,796,804,813,5530-5533,5546,5551-5553,5561
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "045260e5b31ca0227baf84ee548d831aad146fca",
+  "prompts": {},
+  "sessions": {
+    "s_81b1ce506f2e42": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26638-4e91-7780-b23e-8521a6c46b6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
