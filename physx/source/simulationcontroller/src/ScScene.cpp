@@ -657,8 +657,13 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 	mShapeSimPool				= PX_NEW(PreallocatingPool<ShapeSim>)(64, "ShapeSim");
 	mConstraintSimPool			= PX_NEW(Ps::Pool<ConstraintSim>)(PX_DEBUG_EXP("ScScene::ConstraintSim"));
 	mConstraintInteractionPool	= PX_NEW(Ps::Pool<ConstraintInteraction>)(PX_DEBUG_EXP("ScScene::ConstraintInteraction"));
+#if defined(PX_GALACEAN_WASM)
+	mLLArticulationPool = NULL;
+	mLLArticulationRCPool = NULL;
+#else
 	mLLArticulationPool			= PX_NEW(LLArticulationPool);
 	mLLArticulationRCPool		= PX_NEW(LLArticulationRCPool);
+#endif
 
 	mSimStateDataPool			= PX_NEW(Ps::Pool<SimStateData>)(PX_DEBUG_EXP("ScScene::SimStateData"));
 
@@ -784,7 +789,11 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 
 	if (!useGpuDynamics)
 	{
+#if defined(PX_GALACEAN_WASM)
+		PX_ASSERT(desc.solverType == PxSolverType::ePGS);
+#else
 		if (desc.solverType == PxSolverType::ePGS)
+#endif
 		{
 			mDynamicsContext = createDynamicsContext
 			(&mLLContext->getNpMemBlockPool(), mLLContext->getScratchAllocator(),
@@ -792,6 +801,7 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 				&mSimpleIslandManager->getAccurateIslandSim(), contextID, mEnableStabilization, useEnhancedDeterminism, useAdaptiveForce, desc.maxBiasCoefficient,
 				!!(desc.flags & PxSceneFlag::eENABLE_FRICTION_EVERY_ITERATION));
 		}
+#if !defined(PX_GALACEAN_WASM)
 		else
 		{
 			mDynamicsContext = createTGSDynamicsContext
@@ -800,6 +810,7 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 				&mSimpleIslandManager->getAccurateIslandSim(), contextID, mEnableStabilization, useEnhancedDeterminism, useAdaptiveForce,
 				desc.getTolerancesScale().length);
 		}
+#endif
 
 		mLLContext->setNphaseImplementationContext(createNphaseImplementationContext(*mLLContext, &mSimpleIslandManager->getAccurateIslandSim()));
 
@@ -5516,6 +5527,10 @@ void Sc::Scene::initDominanceMatrix()
 
 ArticulationV* Sc::Scene::createLLArticulation(Sc::ArticulationSim* sim)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(sim);
+	return NULL;
+#else
 	ArticulationV* articulation = NULL;
 	
 	if (!sim->getCore().isReducedCoordinate())
@@ -5528,10 +5543,14 @@ ArticulationV* Sc::Scene::createLLArticulation(Sc::ArticulationSim* sim)
 	}
 
 	return articulation;
+#endif
 }
 
 void Sc::Scene::destroyLLArticulation(ArticulationV& articulation)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(articulation);
+#else
 	if (articulation.getType() == Articulation::eMaximumCoordinate)
 		mLLArticulationPool->destroy(static_cast<Dy::Articulation*>(&articulation));
 	else
@@ -5539,6 +5558,7 @@ void Sc::Scene::destroyLLArticulation(ArticulationV& articulation)
 		PX_ASSERT(articulation.getType() == Articulation::eReducedCoordinate);
 		mLLArticulationRCPool->destroy(static_cast<Dy::FeatherstoneArticulation*>(&articulation));
 	}
+#endif
 }
 
 PxU32 Sc::Scene::getNbArticulations() const

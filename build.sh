@@ -3,6 +3,7 @@ set -e
 
 # Ensure no stale SIMD env from previous failed runs
 unset PX_ENABLE_SIMD
+export PX_GALACEAN_WASM=1
 
 # Build PhysX WebBindings:
 # Each build produces classic JS and ESM loaders for the same WASM.
