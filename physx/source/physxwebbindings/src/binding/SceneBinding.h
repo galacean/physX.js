@@ -86,7 +86,7 @@ private:
     // Keep the event tags in sync with SceneEventType in PhysXPhysicsScene.
     enum Kind : PxU32 { ContactBegin, ContactPersist, ContactEnd, TriggerBegin, TriggerEnd };
 
-    void record(Kind kind, PxU32 first, PxU32 second = 0, PxU32 count = 0, PxU32 offset = 0) {
+    void record(Kind kind, PxU32 first, PxU32 second, PxU32 count = 0, PxU32 offset = 0) {
         events.insert(events.end(), {kind, first, second, count, offset});
     }
 

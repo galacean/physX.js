@@ -1,12 +1,6 @@
 #pragma once
 
-#include "../BindingHelper.h"
-#include "PxPhysicsAPI.h"
-
 #include <array>
-#include <vector>
-
-using namespace physx;
 
 struct SceneQueryFilter : PxQueryFilterCallback {
     PxU32 layerMask;
