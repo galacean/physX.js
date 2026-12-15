@@ -1,0 +1,26 @@
+physx/source/lowleveldynamics/src/DyDynamics.cpp
+  h_dd004f51a3e5ec 209-212,215,222-223,923-926,928,1641-1642,1760
+physx/source/physx/src/NpPhysics.cpp
+  h_dd004f51a3e5ec 378-380,382,387-389,391,396-400,402,506-509,511,526-529,531,547-550,552,568-571,573,589-593,605
+physx/source/physx/src/NpScene.cpp
+  h_dd004f51a3e5ec 454-456,465,815-817,844,1025-1028,1036,1146-1148,1200,1205-1208,1250,1261-1266,1269,1276-1278,1363,2870-2872,2954
+physx/source/physx/src/NpSceneQueries.cpp
+  h_dd004f51a3e5ec 782,801,823
+physx/source/physxcharacterkinematic/src/CctCharacterControllerManager.cpp
+  h_dd004f51a3e5ec 96-112,117,163,170-172,309-311,317,417,420
+physx/source/physxcooking/src/Cooking.cpp
+  h_dd004f51a3e5ec 97-100,113,136-141,152,182-190,201,290-295,337,397-400,403,411-421,451,458-462,490,539-543,562,569-573,595
+physx/source/scenequery/src/SqSceneQueryManager.cpp
+  h_dd004f51a3e5ec 268-270,273,508-509,562-569,592,597-600,607,612-616,619,624-627,631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5b11e1881453b69614b8936d92a8fe35fa8442b1",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
