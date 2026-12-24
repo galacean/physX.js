@@ -2,6 +2,10 @@
 
 static bool isUsableMassProperty(PxReal value) { return value >= FLT_MIN && PxIsFinite(value); }
 
+static bool isUsableInertia(const PxVec3 &tensor) {
+    return isUsableMassProperty(tensor.x) && isUsableMassProperty(tensor.y) && isUsableMassProperty(tensor.z);
+}
+
 static PxReal setDensity(PxRigidBody &body, bool automaticCenterOfMass, bool automaticInertiaTensor) {
 
     // Uniform density scales mass and moments without changing the centroid or principal axes.
@@ -33,8 +37,7 @@ static PxReal setDensity(PxRigidBody &body, bool automaticCenterOfMass, bool aut
             const PxMat33 &inertia = properties.inertiaTensor;
             if (!inertia.column0.isFinite() || !inertia.column1.isFinite() || !inertia.column2.isFinite()) return 0.0f;
             tensor = PxDiagonalize(inertia, pose.q);
-            if (!isUsableMassProperty(tensor.x) || !isUsableMassProperty(tensor.y) || !isUsableMassProperty(tensor.z))
-                return 0.0f;
+            if (!isUsableInertia(tensor)) return 0.0f;
         }
         if (!pose.isSane()) return 0.0f;
     }

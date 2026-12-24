@@ -271,6 +271,11 @@ EMSCRIPTEN_KEEPALIVE void pxBodySetMass(PxRigidDynamic *b, PxBool32 compute, PxB
                 b->setMassSpaceInertiaTensor(PxVec3(d.x * k, d.y * k, d.z * k));
             }
         }
+        // PhysX stores inverse moments. Check the round trip before applying any explicit axis locks.
+        if (!inertia && !isUsableInertia(b->getMassSpaceInertiaTensor())) {
+            inertia = 1;
+            ix = iy = iz = 1;
+        }
     } else if (hasMass)
         b->setMass(mass);
     if (center || inertia) {
