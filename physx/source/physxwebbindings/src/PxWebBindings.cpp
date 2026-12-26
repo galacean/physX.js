@@ -255,33 +255,28 @@ EMSCRIPTEN_KEEPALIVE void pxBodySleep(PxRigidDynamic *b) { b->putToSleep(); }
 EMSCRIPTEN_KEEPALIVE void pxBodyWakeUp(PxRigidDynamic *b) { b->wakeUp(); }
 EMSCRIPTEN_KEEPALIVE PxBool32 pxBodyIsSleeping(PxRigidDynamic *b) { return b->isSleeping(); }
 EMSCRIPTEN_KEEPALIVE void pxBodySetMass(PxRigidDynamic *b, PxBool32 compute, PxBool32 hasMass, double mass,
-                                        PxBool32 center, float x, float y, float z, PxBool32 inertia, float ix,
-                                        float iy, float iz) {
+                                        PxBool32 hasCenter, float x, float y, float z,
+                                        PxBool32 hasInertia, float ix, float iy, float iz) {
     if (compute) {
-        const double target = mass == 0 ? 1 : mass;
-        const float unit = setDensity(*b, !center, !inertia);
-        if (!unit) {
-            if (!PxRigidBodyExt::setMassAndUpdateInertia(*b, float(target), nullptr, false) || mass == 0)
-                b->setMass(mass);
-        } else {
-            if (unit != mass) b->setMass(mass);
-            if (!inertia && unit != target) {
-                auto d = b->getMassSpaceInertiaTensor();
-                double k = target / unit;
-                b->setMassSpaceInertiaTensor(PxVec3(d.x * k, d.y * k, d.z * k));
-            }
-        }
-        // PhysX stores inverse moments. Check the round trip before applying any explicit axis locks.
-        if (!inertia && !isUsableInertia(b->getMassSpaceInertiaTensor())) {
-            inertia = 1;
-            ix = iy = iz = 1;
-        }
-    } else if (hasMass)
+        PxTransform frame(hasCenter ? PxVec3(x, y, z) : PxVec3(0));
+        PxVec3 tensor = hasInertia ? PxVec3(ix, iy, iz) : PxVec3(1);
+        computeMassFrame(*b, mass, hasCenter, frame, hasInertia ? nullptr : &tensor);
+
         b->setMass(mass);
-    if (center || inertia) {
+        b->setMassSpaceInertiaTensor(tensor);
+        // PhysX stores inverse moments. Only automatic inertia must survive the round trip without axis locks.
+        if (!hasInertia && !isUsableInertia(b->getMassSpaceInertiaTensor())) {
+            b->setMassSpaceInertiaTensor(PxVec3(1));
+            frame.q = PxQuat(PxIdentity);
+        }
+        b->setCMassLocalPose(frame);
+        return;
+    }
+    if (hasMass) b->setMass(mass);
+    if (hasCenter || hasInertia) {
         auto frame = b->getCMassLocalPose();
-        if (center) frame.p = PxVec3(x, y, z);
-        if (inertia) {
+        if (hasCenter) frame.p = PxVec3(x, y, z);
+        if (hasInertia) {
             b->setMassSpaceInertiaTensor(PxVec3(ix, iy, iz));
             frame.q = PxQuat(PxIdentity);
         }
