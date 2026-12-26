@@ -448,6 +448,7 @@ EMSCRIPTEN_KEEPALIVE PxDistanceJoint *pxCreateDistanceJoint(PxRigidActor *a, Nul
 }
 EMSCRIPTEN_KEEPALIVE PxRevoluteJoint *pxCreateRevoluteJoint(PxRigidActor *a, Nullable<PxRigidActor> b) {
     auto *joint = PxRevoluteJointCreate(PxGetPhysics(), a, PxTransform(PxIdentity), b, PxTransform(PxIdentity));
+    if (joint) joint->setConstraintFlag(PxConstraintFlag::eDRIVE_LIMITS_ARE_FORCES, true);
     return joint;
 }
 EMSCRIPTEN_KEEPALIVE void pxJointSetLocalPose(PxJoint *j, PxU32 index, float x, float y, float z, float qx, float qy,
