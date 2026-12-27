@@ -3,14 +3,7 @@
 static PxTransform shapeWorldPose(const PxShape &shape) {
     const PxRigidActor *actor = shape.getActor();
     const PxTransform local = shape.getLocalPose();
-    if (!actor) return local;
-    const auto *body = actor->is<PxRigidDynamic>();
-    PxTransform target;
-    if (body && (body->getRigidBodyFlags() & PxRigidBodyFlag::eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES) &&
-        body->getKinematicTarget(target)) {
-        return target * local;
-    }
-    return actor->getGlobalPose() * local;
+    return actor ? actor->getGlobalPose() * local : local;
 }
 
 static uintptr_t shapePointDistance(const PxShape &shape, PxReal x, PxReal y, PxReal z) {

@@ -240,7 +240,6 @@ EMSCRIPTEN_KEEPALIVE void pxBodySetMotionState(PxRigidDynamic *b, PxBool32 kinem
     using F = PxRigidBodyFlag;
     b->setRigidBodyFlag(kinematic ? F::eENABLE_CCD : F::eENABLE_SPECULATIVE_CCD, false);
     b->setRigidBodyFlag(F::eKINEMATIC, kinematic);
-    b->setRigidBodyFlag(F::eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES, kinematic);
     b->setRigidBodyFlag(kinematic ? F::eENABLE_SPECULATIVE_CCD : F::eENABLE_CCD, ccd);
 }
 EMSCRIPTEN_KEEPALIVE void pxBodyMove(PxRigidDynamic *b, PxBool32 position, float x, float y, float z, PxBool32 rotation,
@@ -387,6 +386,7 @@ pxCreateController(GalaceanScene *s, PxU32 id, PxMaterial *m, float r, float h, 
     if (c) {
         setUUID(*getControllerShape(*c), id);
         auto *a = c->getActor();
+        // Controller movement is synchronous. Queries must see the new position as soon as move() returns.
         a->setRigidBodyFlag(PxRigidBodyFlag::eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES, true);
         if (layer) setGroup(*a, layer);
     }
