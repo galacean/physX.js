@@ -1,0 +1,26 @@
+physx/source/physxwebbindings/src/PxWebBindings.cpp
+  s_9ba2250838ed4e::t_44810099c76ba0 389
+physx/source/physxwebbindings/src/binding/ShapeBinding.h
+  s_9ba2250838ed4e::t_f1e56e24bd2017 6
+physx/source/scenequery/src/SqAABBPruner.cpp
+  s_9ba2250838ed4e::t_d89736efdb7900 149,162,183,200,477-483,661-678,824-825
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "86c1e93a97ebc4c684eae980a37caeac29491eeb",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_467d7125e18756": 770
+  }
+}
