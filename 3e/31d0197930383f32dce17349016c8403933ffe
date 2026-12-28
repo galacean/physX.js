@@ -1,0 +1,21 @@
+physx/source/physxwebbindings/src/PxWebBindings.cpp
+  s_5586e29d0992d5::t_26e29f885fad37 463-464
+physx/source/physxwebbindings/src/binding/SceneBinding.h
+  s_5586e29d0992d5::t_669d7a550611fd 25-33,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "3e31d0197930383f32dce17349016c8403933ffe",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
