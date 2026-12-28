@@ -460,7 +460,8 @@ EMSCRIPTEN_KEEPALIVE void pxJointSetScale1(PxJoint *j, float k) {
     j->setInvMassScale1(k);
     j->setInvInertiaScale1(k);
 }
-EMSCRIPTEN_KEEPALIVE void pxJointSetBreakForce(PxJoint *j, float force, float torque) {
+EMSCRIPTEN_KEEPALIVE void pxJointSetBreakForce(PxJoint *j, float force, float torque, PxU32 jointId) {
+    j->userData = reinterpret_cast<void *>(uintptr_t(jointId));
     j->setBreakForce(force, torque);
 }
 EMSCRIPTEN_KEEPALIVE void pxJointRelease(PxJoint *j) { j->release(); }

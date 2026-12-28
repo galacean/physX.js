@@ -22,7 +22,15 @@ public:
         std::vector<PxContactPairPoint>().swap(contactPoints);
     }
 
-    void onConstraintBreak(PxConstraintInfo *, PxU32) override {}
+    void onConstraintBreak(PxConstraintInfo *constraints, PxU32 count) override {
+        for (PxU32 i = 0; i < count; ++i) {
+            const PxConstraintInfo &info = constraints[i];
+            if (info.type != PxConstraintExtIDs::eJOINT) continue;
+            const auto *joint = static_cast<const PxJoint *>(info.externalReference);
+            record(JointBreak, reinterpret_cast<uintptr_t>(joint->userData), 0);
+        }
+    }
+
     void onWake(PxActor **, PxU32) override {}
     void onSleep(PxActor **, PxU32) override {}
 
@@ -84,7 +92,7 @@ public:
 
 private:
     // Keep the event tags in sync with SceneEventType in PhysXPhysicsScene.
-    enum Kind : PxU32 { ContactBegin, ContactPersist, ContactEnd, TriggerBegin, TriggerEnd };
+    enum Kind : PxU32 { ContactBegin, ContactPersist, ContactEnd, TriggerBegin, TriggerEnd, JointBreak };
 
     void record(Kind kind, PxU32 first, PxU32 second, PxU32 count = 0, PxU32 offset = 0) {
         events.insert(events.end(), {kind, first, second, count, offset});
