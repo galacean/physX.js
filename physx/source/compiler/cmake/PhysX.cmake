@@ -181,7 +181,6 @@ SET(PHYSX_CORE_SOURCE
 	${PX_SOURCE_DIR}/NpArticulationJoint.cpp
 	${PX_SOURCE_DIR}/NpArticulationJointReducedCoordinate.cpp
 	${PX_SOURCE_DIR}/NpArticulationLink.cpp
-	${PX_SOURCE_DIR}/NpBatchQuery.cpp
 	${PX_SOURCE_DIR}/NpConstraint.cpp
 	${PX_SOURCE_DIR}/NpFactory.cpp
 	${PX_SOURCE_DIR}/NpMaterial.cpp
@@ -208,7 +207,6 @@ SET(PHYSX_CORE_SOURCE
 	${PX_SOURCE_DIR}/NpArticulationJointReducedCoordinate.h
 	${PX_SOURCE_DIR}/NpArticulationLink.h
 	${PX_SOURCE_DIR}/NpArticulationTemplate.h
-	${PX_SOURCE_DIR}/NpBatchQuery.h
 	${PX_SOURCE_DIR}/NpCast.h
 	${PX_SOURCE_DIR}/NpConnector.h
 	${PX_SOURCE_DIR}/NpConstraint.h
@@ -237,6 +235,9 @@ SET(PHYSX_CORE_SOURCE
 	${PX_SOURCE_DIR}/PvdPhysicsClient.h
 	${PX_SOURCE_DIR}/PvdTypeNames.h
 )
+IF(NOT TARGET_BUILD_PLATFORM STREQUAL "emscripten")
+	LIST(APPEND PHYSX_CORE_SOURCE ${PX_SOURCE_DIR}/NpBatchQuery.cpp ${PX_SOURCE_DIR}/NpBatchQuery.h)
+ENDIF()
 SOURCE_GROUP(src FILES ${PHYSX_CORE_SOURCE})
 
 ADD_LIBRARY(PhysX ${PHYSX_LIBTYPE}

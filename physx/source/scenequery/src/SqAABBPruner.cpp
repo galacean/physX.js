@@ -146,6 +146,7 @@ void AABBPruner::updateObjectsAfterManualBoundsUpdates(const PrunerHandle* handl
 		mNeedsNewTree = true; // each update forces a tree rebuild
 		const PxBounds3* newBounds = mPool.getCurrentWorldBoxes();
 		PrunerPayload* payloads = mPool.getObjects();
+		const bool addToRefit = mProgress == BUILD_NEW_MAPPING || mProgress == BUILD_FULL_REFIT || mProgress==BUILD_LAST_FRAME;
 		for(PxU32 i=0; i<count; i++)
 		{
 			const PoolIndex poolIndex = mPool.getIndex(handles[i]);
@@ -158,7 +159,7 @@ void AABBPruner::updateObjectsAfterManualBoundsUpdates(const PrunerHandle* handl
 				PX_UNUSED(found); PX_ASSERT(found);
 			}
 
-			if(mProgress==BUILD_NEW_MAPPING || mProgress==BUILD_FULL_REFIT)
+			if(addToRefit)
 				mToRefit.pushBack(poolIndex);
 		}
 	}
@@ -179,6 +180,7 @@ void AABBPruner::updateObjectsAndInflateBounds(const PrunerHandle* handles, cons
 	{
 		mNeedsNewTree = true; // each update forces a tree rebuild
 		PrunerPayload* payloads = mPool.getObjects();
+		const bool addToRefit = mProgress == BUILD_NEW_MAPPING || mProgress == BUILD_FULL_REFIT || mProgress==BUILD_LAST_FRAME;
 		for(PxU32 i=0; i<count; i++)
 		{
 			const PoolIndex poolIndex = mPool.getIndex(handles[i]);
@@ -195,7 +197,7 @@ void AABBPruner::updateObjectsAndInflateBounds(const PrunerHandle* handles, cons
 				PX_UNUSED(found); PX_ASSERT(found);
 			}
 
-			if(mProgress == BUILD_NEW_MAPPING || mProgress == BUILD_FULL_REFIT)
+			if(addToRefit)
 				mToRefit.pushBack(poolIndex);
 		}
 	}
@@ -472,6 +474,13 @@ void AABBPruner::commit()
 				if(treeNodeIndex!=INVALID_NODE_ID)
 					mAABBTree->markNodeForRefit(treeNodeIndex);
 
+				// Also refit the relocated leaf if the last object moved before its index changed (PhysX issue #400).
+				{
+					const TreeNodeIndex treeNodeIndex2 = mTreeMap[r->relocatedLastIndex];
+					if(treeNodeIndex2!=INVALID_NODE_ID)
+						mAABBTree->markNodeForRefit(treeNodeIndex2);
+				}
+
 				mTreeMap.invalidate(r->removedIndex, r->relocatedLastIndex, *mAABBTree);
 			}
 			mNewTreeFixups.clear(); // clear out the fixups since we just applied them all
@@ -650,6 +659,24 @@ bool AABBPruner::buildStep(bool synchronousCall)
 			mProgress = BUILD_LAST_FRAME;
 
 			{
+				// Apply removals since BUILD_NEW_MAPPING before fullRefit reads bounds from reused pool slots (PhysX issue #400).
+				PX_PROFILE_ZONE("SceneQuery.prunerNewTreeMapping", mContextID);
+
+				if(mNewTreeFixups.size())
+				{
+					mNewTreeMap.initMap(PxMax(mPool.getNbActiveObjects(), mNbCachedBoxes), *mNewTree);
+
+					for(NewTreeFixup* r = mNewTreeFixups.begin(); r < mNewTreeFixups.end(); r++)
+						mNewTreeMap.invalidate(r->removedIndex, r->relocatedLastIndex, *mNewTree);
+
+					mNewTreeFixups.clear();
+#if PX_DEBUG
+					mNewTree->validate();
+#endif
+				}
+			}
+
+			{
 				PX_PROFILE_ZONE("SceneQuery.prunerNewTreeFullRefit", mContextID);
 
 				// We need to refit the new tree because objects may have moved while we were building it.
@@ -794,6 +821,8 @@ void AABBPruner::release() // this can be called from purge()
 	mNbCachedBoxes = 0;
 	mProgress = BUILD_NOT_STARTED;
 	mNewTreeFixups.clear();
+	mToRefit.clear();
+	mNeedsNewTree = false;
 	mUncommittedChanges = false;
 }
 

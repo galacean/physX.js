@@ -94,6 +94,10 @@ void Cooking::release()
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 bool Cooking::validateTriangleMesh(const PxTriangleMeshDesc& desc) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(desc);
+	return false;
+#else
 	// cooking code does lots of float bitwise reinterpretation that generates exceptions
 	PX_FPU_GUARD;
 
@@ -106,6 +110,7 @@ bool Cooking::validateTriangleMesh(const PxTriangleMeshDesc& desc) const
 	// PT: validation code doesn't look at midphase data, so ideally we wouldn't build the midphase structure at all here.
 	BV4TriangleMeshBuilder builder(mParams);
 	return builder.loadFromDesc(desc, NULL, true /*doValidate*/);
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -128,6 +133,12 @@ bool Cooking::cookTriangleMesh(TriangleMeshBuilder& builder, const PxTriangleMes
 
 bool Cooking::cookTriangleMesh(const PxTriangleMeshDesc& desc, PxOutputStream& stream, PxTriangleMeshCookingResult::Enum* condition) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(desc);
+	PX_UNUSED(stream);
+	PX_UNUSED(condition);
+	return false;
+#else
 	if(mParams.midphaseDesc.getType() == PxMeshMidPhase::eBVH33)
 	{
 		RTreeTriangleMeshBuilder builder(mParams);
@@ -138,6 +149,7 @@ bool Cooking::cookTriangleMesh(const PxTriangleMeshDesc& desc, PxOutputStream& s
 		BV4TriangleMeshBuilder builder(mParams);
 		return cookTriangleMesh(builder, desc, stream, condition);
 	}
+#endif
 }
 
 PxTriangleMesh* Cooking::createTriangleMesh(TriangleMeshBuilder& builder, const PxTriangleMeshDesc& desc, PxPhysicsInsertionCallback& insertionCallback, PxTriangleMeshCookingResult::Enum* condition) const
@@ -167,6 +179,15 @@ PxTriangleMesh* Cooking::createTriangleMesh(TriangleMeshBuilder& builder, const 
 
 PxTriangleMesh* Cooking::createTriangleMesh(const PxTriangleMeshDesc& desc, PxPhysicsInsertionCallback& insertionCallback, PxTriangleMeshCookingResult::Enum* condition) const
 {
+#if defined(PX_GALACEAN_WASM) && defined(PX_SIMD_DISABLED)
+	PX_ASSERT(mParams.midphaseDesc.getType() == PxMeshMidPhase::eBVH33);
+	RTreeTriangleMeshBuilder builder(mParams);
+	return createTriangleMesh(builder, desc, insertionCallback, condition);
+#elif defined(PX_GALACEAN_WASM)
+	PX_ASSERT(mParams.midphaseDesc.getType() == PxMeshMidPhase::eBVH34);
+	BV4TriangleMeshBuilder builder(mParams);
+	return createTriangleMesh(builder, desc, insertionCallback, condition);
+#else
 	if(mParams.midphaseDesc.getType() == PxMeshMidPhase::eBVH33)
 	{
 		RTreeTriangleMeshBuilder builder(mParams);
@@ -177,6 +198,7 @@ PxTriangleMesh* Cooking::createTriangleMesh(const PxTriangleMeshDesc& desc, PxPh
 		BV4TriangleMeshBuilder builder(mParams);
 		return createTriangleMesh(builder, desc, insertionCallback, condition);
 	}
+#endif
 }
 
 
@@ -265,6 +287,12 @@ bool Cooking::cookConvexMeshInternal(const PxConvexMeshDesc& desc_, ConvexMeshBu
 // cook convex mesh from given desc, save the results into stream
 bool Cooking::cookConvexMesh(const PxConvexMeshDesc& desc_, PxOutputStream& stream, PxConvexMeshCookingResult::Enum* condition) const
 {	
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(desc_);
+	PX_UNUSED(stream);
+	PX_UNUSED(condition);
+	return false;
+#else
 	PX_FPU_GUARD;
 	// choose cooking library if needed
 	ConvexHullLib* hullLib = NULL;
@@ -306,6 +334,7 @@ bool Cooking::cookConvexMesh(const PxConvexMeshDesc& desc_, PxOutputStream& stre
 	if(hullLib)
 		PX_DELETE(hullLib);
 	return true;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -365,8 +394,13 @@ PxConvexMesh* Cooking::createConvexMesh(const PxConvexMeshDesc& desc_, PxPhysics
 
 bool Cooking::validateConvexMesh(const PxConvexMeshDesc& desc) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(desc);
+	return false;
+#else
 	ConvexMeshBuilder mesh(mParams.buildGPUData);
 	return mesh.build(desc, mParams.gaussMapLimit, true);
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -374,6 +408,17 @@ bool Cooking::validateConvexMesh(const PxConvexMeshDesc& desc) const
 bool Cooking::computeHullPolygons(const PxSimpleTriangleMesh& mesh, PxAllocatorCallback& inCallback,PxU32& nbVerts, PxVec3*& vertices,
 		PxU32& nbIndices, PxU32*& indices, PxU32& nbPolygons, PxHullPolygon*& hullPolygons) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(mesh);
+	PX_UNUSED(inCallback);
+	PX_UNUSED(nbVerts);
+	PX_UNUSED(vertices);
+	PX_UNUSED(nbIndices);
+	PX_UNUSED(indices);
+	PX_UNUSED(nbPolygons);
+	PX_UNUSED(hullPolygons);
+	return false;
+#else
 	PxVec3* geometry = reinterpret_cast<PxVec3*>(PxAlloca(sizeof(PxVec3)*mesh.points.count));
 	Cooking::gatherStrided(mesh.points.data, geometry, mesh.points.count, sizeof(PxVec3), mesh.points.stride);
 
@@ -403,12 +448,18 @@ bool Cooking::computeHullPolygons(const PxSimpleTriangleMesh& mesh, PxAllocatorC
 		return false;
 
 	return true;
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool Cooking::cookHeightField(const PxHeightFieldDesc& desc, PxOutputStream& stream) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(desc);
+	PX_UNUSED(stream);
+	return false;
+#else
 	PX_FPU_GUARD;
 
 	if(!desc.isValid())
@@ -436,6 +487,7 @@ bool Cooking::cookHeightField(const PxHeightFieldDesc& desc, PxOutputStream& str
 	hf.releaseMemory();	
 
 	return true;
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -484,6 +536,11 @@ PxHeightField* Cooking::createHeightField(const PxHeightFieldDesc& desc, PxPhysi
 
 bool Cooking::cookBVHStructure(const PxBVHStructureDesc& desc, PxOutputStream& stream) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(desc);
+	PX_UNUSED(stream);
+	return false;
+#else
 	PX_FPU_GUARD;
 
 	if(!desc.isValid())
@@ -502,12 +559,18 @@ bool Cooking::cookBVHStructure(const PxBVHStructureDesc& desc, PxOutputStream& s
 
 	builder.save(stream, platformMismatch());
 	return true;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 PxBVHStructure* Cooking::createBVHStructure(const PxBVHStructureDesc& desc, PxPhysicsInsertionCallback& insertionCallback) const
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(desc);
+	PX_UNUSED(insertionCallback);
+	return NULL;
+#else
 	PX_FPU_GUARD;
 
 	if(!desc.isValid())
@@ -529,6 +592,7 @@ PxBVHStructure* Cooking::createBVHStructure(const PxBVHStructureDesc& desc, PxPh
 	Gu::BVHStructure* bvhStructure = static_cast<Gu::BVHStructure*>(insertionCallback.buildObjectFromData(PxConcreteType::eBVH_STRUCTURE, &bvhData));
 
 	return bvhStructure;
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

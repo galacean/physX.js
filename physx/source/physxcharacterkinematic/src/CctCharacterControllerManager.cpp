@@ -93,10 +93,28 @@ PxScene& CharacterControllerManager::getScene() const
 
 PxRenderBuffer& CharacterControllerManager::getRenderBuffer()
 {
+#if !PX_ENABLE_DEBUG_VISUALIZATION
+	struct EmptyRenderBuffer final : PxRenderBuffer
+	{
+		PxU32 getNbPoints() const override { return 0; }
+		const PxDebugPoint* getPoints() const override { return NULL; }
+		PxU32 getNbLines() const override { return 0; }
+		const PxDebugLine* getLines() const override { return NULL; }
+		PxU32 getNbTriangles() const override { return 0; }
+		const PxDebugTriangle* getTriangles() const override { return NULL; }
+		PxU32 getNbTexts() const override { return 0; }
+		const PxDebugText* getTexts() const override { return NULL; }
+		void append(const PxRenderBuffer&) override {}
+		void clear() override {}
+	};
+	static EmptyRenderBuffer empty;
+	return empty;
+#else
 	if(!mRenderBuffer)
 		mRenderBuffer = PX_NEW(Cm::RenderBuffer); 
 
 	return *mRenderBuffer;
+#endif
 }
 
 void CharacterControllerManager::setDebugRenderingFlags(PxControllerDebugRenderFlags flags)
@@ -142,13 +160,16 @@ PxController* CharacterControllerManager::createController(const PxControllerDes
 	Controller* newController = NULL;
 
 	PxController* N = NULL;
+#if !defined(PX_GALACEAN_WASM)
 	if(desc.getType()==PxControllerShapeType::eBOX)
 	{
 		BoxController* boxController = PX_NEW(BoxController)(desc, mScene.getPhysics(), &mScene);
 		newController = boxController;
 		N = boxController;
 	}
-	else if(desc.getType()==PxControllerShapeType::eCAPSULE)
+	else
+#endif
+	if(desc.getType()==PxControllerShapeType::eCAPSULE)
 	{
 		CapsuleController* capsuleController = PX_NEW(CapsuleController)(desc, mScene.getPhysics(), &mScene);
 		newController = capsuleController;
@@ -285,11 +306,15 @@ PxObstacleContext* CharacterControllerManager::getObstacleContext(PxU32 index)
 
 PxObstacleContext* CharacterControllerManager::createObstacleContext()
 {
+#if defined(PX_GALACEAN_WASM)
+	return NULL;
+#else
 	ObstacleContext* oc = PX_NEW(ObstacleContext)(*this);
 
 	mObstacleContexts.pushBack(oc);
 
 	return oc;
+#endif
 }
 
 void CharacterControllerManager::releaseObstacleContext(ObstacleContext& oc)
@@ -389,8 +414,10 @@ void CharacterControllerManager::shiftOrigin(const PxVec3& shift)
 		mObstacleContexts[i]->onOriginShift(shift);
 	}
 
+#if PX_ENABLE_DEBUG_VISUALIZATION
 	if(mRenderBuffer)
 		mRenderBuffer->shift(-shift);
+#endif
 
 	// assumption is that these are just used for temporary stuff
 	PX_ASSERT(!mBoxes.size());

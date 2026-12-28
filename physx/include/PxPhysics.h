@@ -721,6 +721,10 @@ Before using this function the user must call #PxCreatePhysics().
 
 PX_C_EXPORT PX_PHYSX_CORE_API physx::PxPhysics& PX_CALL_CONV PxGetPhysics();
 
+PX_C_EXPORT PX_PHYSX_CORE_API void PX_CALL_CONV PxMarkSceneFilterPairDirty(physx::PxScene& scene, physx::PxU32 first, physx::PxU32 second);
+PX_C_EXPORT PX_PHYSX_CORE_API void PX_CALL_CONV PxInvalidateSceneQueryStaticTimestamp(physx::PxScene& scene);
+PX_C_EXPORT PX_PHYSX_CORE_API void PX_CALL_CONV PxSetSceneContactEventsEnabled(physx::PxScene& scene, bool enabled);
+
 #ifdef __clang__
 #pragma clang diagnostic pop
 #endif

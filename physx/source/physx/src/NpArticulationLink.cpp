@@ -413,6 +413,13 @@ PxReal NpArticulationLink::getMaxLinearVelocity() const
 	return PxSqrt(getScbBodyFast().getMaxLinVelSq());
 }
 
+void NpArticulationLink::setKinematicLink(const bool value)
+{
+	NP_WRITE_CHECK(NpActor::getOwnerScene(*this));
+
+	getScbBodyFast().getScBody().setKinematicLink(value);
+}
+
 #if PX_ENABLE_DEBUG_VISUALIZATION
 void NpArticulationLink::visualize(Cm::RenderOutput& out, NpScene* scene)
 {
@@ -467,14 +474,6 @@ static PX_FORCE_INLINE void separateSwingTwist(const PxQuat& q, PxQuat& twist, P
 	swing1 = swing.y != 0.f ? PxQuat(0.f, swing.y, 0.f, swing.w).getNormalized() : PxQuat(PxIdentity);
 	swing = swing * swing1.getConjugate();
 	swing2 = swing.z != 0.f ? PxQuat(0.f, 0.f, swing.z, swing.w).getNormalized() : PxQuat(PxIdentity);
-}
-
-void NpArticulationLink::setKinematicLink(const bool value)
-{
-	NP_WRITE_CHECK(NpActor::getOwnerScene(*this));
-
-	getScbBodyFast().getScBody().setKinematicLink(value);
-
 }
 
 void NpArticulationLink::visualizeJoint(PxConstraintVisualizer& jointViz)

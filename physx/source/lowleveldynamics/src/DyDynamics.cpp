@@ -206,15 +206,21 @@ DynamicsContext::DynamicsContext(	PxcNpMemBlockPool* memBlockPool,
 	mWorldSolverBodyData.body2World = PxTransform(PxIdentity);
 	mWorldSolverBodyData.lockFlags = 0;
 	mSolverCore[PxFrictionType::ePATCH] = SolverCoreGeneral::create(frictionEveryIteration);
+#if defined(PX_GALACEAN_WASM)
+	mSolverCore[PxFrictionType::eONE_DIRECTIONAL] = NULL;
+	mSolverCore[PxFrictionType::eTWO_DIRECTIONAL] = NULL;
+#else
 	mSolverCore[PxFrictionType::eONE_DIRECTIONAL] = SolverCoreGeneralPF::create();
 	mSolverCore[PxFrictionType::eTWO_DIRECTIONAL] = SolverCoreGeneralPF::create();
+#endif
 }
 
 DynamicsContext::~DynamicsContext()
 {
 	for(PxU32 i = 0; i < PxFrictionType::eFRICTION_COUNT; ++i)
 	{
-		mSolverCore[i]->destroyV();
+		if(mSolverCore[i])
+			mSolverCore[i]->destroyV();
 	}
 
 	if(mExceededForceThresholdStream[0])
@@ -914,7 +920,12 @@ public:
 			mThreadContext.bodyRemapTable = mObjects.bodyRemapTable;
 			mThreadContext.mNodeIndexArray = mObjects.nodeIndexArray;
 
+#if defined(PX_GALACEAN_WASM)
+			PX_ASSERT(mContext.getFrictionType() == PxFrictionType::ePATCH);
+			const PxU32 frictionConstraintCount = 0;
+#else
 			const PxU32 frictionConstraintCount = mContext.getFrictionType() == PxFrictionType::ePATCH ? 0 : PxU32(mIslandContext.mCounts.contactManagers);
+#endif
 			mThreadContext.resizeArrays(frictionConstraintCount, mIslandContext.mCounts.articulations);
 
 			PxsBodyCore** PX_RESTRICT bodyArrayPtr = mThreadContext.mBodyCoreArray;
@@ -1550,8 +1561,6 @@ public:
 		PxSolverBody* solverBodies = mContext.mSolverBodyPool.begin() + mSolverBodyOffset;
 		PxSolverBodyData* solverBodyDatas = mContext.mSolverBodyDataPool.begin();
 
-		PxU32 frictionDescCount = mThreadContext.mNumDifferentBodyFrictionConstraints;
-
 		PxU32 j = 0, i = 0;
 		
 		//On PS3, self-constraints will be bumped to the end of the constraint list
@@ -1629,6 +1638,8 @@ public:
 		mThreadContext.mOrderedContactDescCount = j;
 
 		//Now do the friction constraints if we're not using the sticky model
+#if !defined(PX_GALACEAN_WASM)
+		PxU32 frictionDescCount = mThreadContext.mNumDifferentBodyFrictionConstraints;
 		if(mContext.getFrictionType() != PxFrictionType::ePATCH)
 		{
 			PxSolverConstraintDesc* frictionDescBegin = mThreadContext.frictionConstraintDescArray.begin();
@@ -1746,6 +1757,7 @@ public:
 			frictionDescCount = fricI;
 			mThreadContext.mOrderedFrictionDescCount = frictionDescCount;
 		}
+#endif
 
 		{
 			{

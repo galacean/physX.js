@@ -631,6 +631,7 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 	mCollideStep					(contextID, this, "ScScene.collideStep"),	
 	mTaskPool						(16384),
 	mContactReportsNeedPostSolverVelocity(false),
+	mContactEventsEnabled			(true),
 	mUseGpuRigidBodies				(false),
 	mSimulationStage				(SimulationStage::eCOMPLETE),
 	mTmpConstraintGroupRootBuffer	(NULL),
@@ -656,8 +657,13 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 	mShapeSimPool				= PX_NEW(PreallocatingPool<ShapeSim>)(64, "ShapeSim");
 	mConstraintSimPool			= PX_NEW(Ps::Pool<ConstraintSim>)(PX_DEBUG_EXP("ScScene::ConstraintSim"));
 	mConstraintInteractionPool	= PX_NEW(Ps::Pool<ConstraintInteraction>)(PX_DEBUG_EXP("ScScene::ConstraintInteraction"));
+#if defined(PX_GALACEAN_WASM)
+	mLLArticulationPool = NULL;
+	mLLArticulationRCPool = NULL;
+#else
 	mLLArticulationPool			= PX_NEW(LLArticulationPool);
 	mLLArticulationRCPool		= PX_NEW(LLArticulationRCPool);
+#endif
 
 	mSimStateDataPool			= PX_NEW(Ps::Pool<SimStateData>)(PX_DEBUG_EXP("ScScene::SimStateData"));
 
@@ -783,7 +789,11 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 
 	if (!useGpuDynamics)
 	{
+#if defined(PX_GALACEAN_WASM)
+		PX_ASSERT(desc.solverType == PxSolverType::ePGS);
+#else
 		if (desc.solverType == PxSolverType::ePGS)
+#endif
 		{
 			mDynamicsContext = createDynamicsContext
 			(&mLLContext->getNpMemBlockPool(), mLLContext->getScratchAllocator(),
@@ -791,6 +801,7 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 				&mSimpleIslandManager->getAccurateIslandSim(), contextID, mEnableStabilization, useEnhancedDeterminism, useAdaptiveForce, desc.maxBiasCoefficient,
 				!!(desc.flags & PxSceneFlag::eENABLE_FRICTION_EVERY_ITERATION));
 		}
+#if !defined(PX_GALACEAN_WASM)
 		else
 		{
 			mDynamicsContext = createTGSDynamicsContext
@@ -799,6 +810,7 @@ Sc::Scene::Scene(const PxSceneDesc& desc, PxU64 contextID) :
 				&mSimpleIslandManager->getAccurateIslandSim(), contextID, mEnableStabilization, useEnhancedDeterminism, useAdaptiveForce,
 				desc.getTolerancesScale().length);
 		}
+#endif
 
 		mLLContext->setNphaseImplementationContext(createNphaseImplementationContext(*mLLContext, &mSimpleIslandManager->getAccurateIslandSim()));
 
@@ -1324,6 +1336,32 @@ void Sc::Scene::notifyInteractionDeactivated(Interaction* interaction)
 	if (mActiveInteractionCount[type] > 1)
 		swapInteractionArrayIndices(mActiveInteractionCount[type]-1, interaction->getInteractionId(), type);
 	mActiveInteractionCount[type]--;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void Sc::Scene::markFilterPairDirty(PxU32 first, PxU32 second)
+{
+	static const InteractionType::Enum types[3] = {
+		InteractionType::eOVERLAP,
+		InteractionType::eTRIGGER,
+		InteractionType::eMARKER
+	};
+	for(PxU32 t = 0; t < 3; ++t)
+	{
+		Interaction* const* interactions = mInteractions[types[t]].begin();
+		const PxU32 count = mInteractions[types[t]].size();
+		for(PxU32 i = 0; i < count; ++i)
+		{
+			ElementSimInteraction* pair = static_cast<ElementSimInteraction*>(interactions[i]);
+			if(!pair->readInteractionFlag(InteractionFlag::eFILTERABLE))
+				continue;
+			const PxFilterData a = static_cast<const ShapeSim&>(pair->getElement0()).getCore().getSimulationFilterData();
+			const PxFilterData b = static_cast<const ShapeSim&>(pair->getElement1()).getCore().getSimulationFilterData();
+			if((a.word0 == first && b.word0 == second) || (a.word0 == second && b.word0 == first))
+				pair->setDirty(InteractionDirtyFlag::eFILTER_STATE);
+		}
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5489,6 +5527,10 @@ void Sc::Scene::initDominanceMatrix()
 
 ArticulationV* Sc::Scene::createLLArticulation(Sc::ArticulationSim* sim)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(sim);
+	return NULL;
+#else
 	ArticulationV* articulation = NULL;
 	
 	if (!sim->getCore().isReducedCoordinate())
@@ -5501,10 +5543,14 @@ ArticulationV* Sc::Scene::createLLArticulation(Sc::ArticulationSim* sim)
 	}
 
 	return articulation;
+#endif
 }
 
 void Sc::Scene::destroyLLArticulation(ArticulationV& articulation)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_UNUSED(articulation);
+#else
 	if (articulation.getType() == Articulation::eMaximumCoordinate)
 		mLLArticulationPool->destroy(static_cast<Dy::Articulation*>(&articulation));
 	else
@@ -5512,6 +5558,7 @@ void Sc::Scene::destroyLLArticulation(ArticulationV& articulation)
 		PX_ASSERT(articulation.getType() == Articulation::eReducedCoordinate);
 		mLLArticulationRCPool->destroy(static_cast<Dy::FeatherstoneArticulation*>(&articulation));
 	}
+#endif
 }
 
 PxU32 Sc::Scene::getNbArticulations() const

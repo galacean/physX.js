@@ -779,7 +779,7 @@ bool NpSceneQueries::multiQuery(
 		if(doDynamics)
 			again = dynamicPruner->raycast(input.getOrigin(), input.getDir(), pcb.mShrunkDistance, pcb);
 
-		if(again)
+		if(again && compoundPruner)
 			again = compoundPruner->raycast(input.getOrigin(), input.getDir(), pcb.mShrunkDistance, pcb, filterData.flags);
 
 		cbr.again = again; // update the status to avoid duplicate processTouches()
@@ -798,7 +798,7 @@ bool NpSceneQueries::multiQuery(
 		if(doDynamics)
 			again = dynamicPruner->overlap(sd, pcb);
 
-		if(again)
+		if(again && compoundPruner)
 			again = compoundPruner->overlap(sd, pcb, filterData.flags);
 
 		cbr.again = again; // update the status to avoid duplicate processTouches()
@@ -820,7 +820,7 @@ bool NpSceneQueries::multiQuery(
 		if(doDynamics)
 			again = dynamicPruner->sweep(sd, input.getDir(), pcb.mShrunkDistance, pcb);
 
-		if(again)
+		if(again && compoundPruner)
 			again = compoundPruner->sweep(sd, input.getDir(), pcb.mShrunkDistance, pcb, filterData.flags);
 		
 		cbr.again = again; // update the status to avoid duplicate processTouches()

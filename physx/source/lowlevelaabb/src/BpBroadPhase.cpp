@@ -57,6 +57,11 @@ BroadPhase* BroadPhase::create(
 	const PxU32 maxNbDynamicShapes,
 	PxU64 contextID)
 {
+#if defined(PX_GALACEAN_WASM)
+	PX_ASSERT(bpType == PxBroadPhaseType::eABP);
+	PX_UNUSED(maxNbRegions);
+	return createABP(maxNbBroadPhaseOverlaps, maxNbStaticShapes, maxNbDynamicShapes, contextID);
+#else
 	PX_ASSERT(bpType==PxBroadPhaseType::eMBP || bpType == PxBroadPhaseType::eSAP || bpType == PxBroadPhaseType::eABP);
 
 	if(bpType==PxBroadPhaseType::eABP)
@@ -67,6 +72,7 @@ BroadPhase* BroadPhase::create(
 	else
 		return PX_NEW(BroadPhaseSap)(maxNbBroadPhaseOverlaps, maxNbStaticShapes, maxNbDynamicShapes, contextID);
 //		return createABP(maxNbBroadPhaseOverlaps, maxNbStaticShapes, maxNbDynamicShapes, contextID);
+#endif
 }
 
 
